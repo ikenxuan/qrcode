@@ -1,5 +1,5 @@
 import { generate as _generate, generateSvg as _generateSvg, generateDy as _generateDy, generateDySvg as _generateDySvg, scan as _scan, scanDetailed as _scanDetailed } from '@ikenxuan/qrcode-wasm'
-import type { DyCodeOptions, Encoding, GenerateResult, OutputFormat, QRCodeOptions, ScanDetails } from './types.js'
+import type { DyCodeOptions, Encoding, GenerateResult, OutputFormat, QRCodeOptions, ScanDetails, ScanDetailedResult, ScanResult } from './types.js'
 
 const toBase64 = (buf: Uint8Array<ArrayBuffer>): string => {
   let binary = ''
@@ -99,10 +99,10 @@ export const generateDySvgSync = (options: DyCodeOptions): string => {
  * 透明背景合成、预处理和 QR 解码。
  *
  * @param imageData - 图片文件的二进制数据。
- * @returns QR 码内容字符串，未识别到则返回 `null`。
+ * @returns 始终为按图片阅读顺序排列的字符串数组；未识别到时为空数组。
  */
-export const scanSync = (imageData: Uint8Array): string | null => {
-  return _scan(imageData) ?? null
+export const scanSync = (imageData: Uint8Array): ScanResult => {
+  return _scan(imageData) as ScanResult
 }
 
 /**
@@ -113,16 +113,15 @@ export const scanSync = (imageData: Uint8Array): string | null => {
  * 图案中心或抖音码的圆心/半径，坐标均为原图像素坐标。
  *
  * @param imageData - 图片文件的二进制数据。
- * @returns 文本与位置信息，未识别到则返回 `null`。
+ * @returns 始终为按图片阅读顺序排列的详细结果数组；未识别到时为空数组。
  */
-export const scanDetailedSync = (imageData: Uint8Array): ScanDetails | null => {
-  const details = _scanDetailed(imageData) as ScanDetails | undefined
-  if (!details) return null
+const normalizeScanDetails = (details: ScanDetails): ScanDetails => ({
+  ...details,
+  points: details.points ?? [],
+  circle: details.circle ?? null,
+})
 
-  // serde 会把 Option::None 序列化成 undefined，这里统一成 null 方便调用方判断。
-  return {
-    ...details,
-    points: details.points ?? [],
-    circle: details.circle ?? null,
-  }
+export const scanDetailedSync = (imageData: Uint8Array): ScanDetailedResult => {
+  const details = _scanDetailed(imageData) as ScanDetailedResult
+  return details.map(normalizeScanDetails)
 }

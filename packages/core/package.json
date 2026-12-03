@@ -27,7 +27,8 @@
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
     "bench": "node --expose-gc benchmark/run.ts",
-    "bench:react": "node --expose-gc benchmark/react-ssr.ts"
+    "bench:react": "node --expose-gc benchmark/react-ssr.ts",
+    "bench:scan": "node --expose-gc benchmark/scan.ts"
   },
   "repository": {
     "type": "git",
@@ -62,5 +63,5 @@
     "vite-plugin-wasm": "^3.6.0",
     "vitest": "^5.0.5"
   },
-  "timestamp": "2026-10-27 22:38:54"
+  "timestamp": "2026-12-03 10:03:34"
 }

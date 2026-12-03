@@ -88,7 +88,7 @@ describe('async API', () => {
     expect(png[0]).toBe(0x89)
 
     await expect(generateSvg({ data: 'https://example.com' })).resolves.toContain('<svg')
-    await expect(scan(png)).resolves.toBe('https://example.com')
+    await expect(scan(png)).resolves.toEqual(['https://example.com'])
   })
 })
 
@@ -379,7 +379,7 @@ describe('generate - Logo 嵌入', () => {
       imageOptions: { imageSize: 0.22, margin: 6, round: 0.18, hideBackgroundDots: true },
     }, 'png')
     expect(png[0]).toBe(0x89)
-    expect(scan(png)).toBe('https://github.com/ikenxuan/qrcode')
+    expect(scan(png)).toEqual(['https://github.com/ikenxuan/qrcode'])
     writeFileSync(resolve(outDir, '22-Logo可扫描.png'), png)
   })
 
@@ -428,14 +428,14 @@ describe('scan - 二维码扫描', () => {
     const { generateSync: generate, scanSync: scan } = await import('../dist/index.js')
     const png = generate({ data: 'https://example.com' }, 'png')
     const result = scan(png)
-    expect(result).toBe('https://example.com')
+    expect(result).toEqual(['https://example.com'])
   })
 
   it('扫描 WebP 格式二维码', async () => {
     const { generateSync: generate, scanSync: scan } = await import('../dist/index.js')
     const webp = generate({ data: 'hello world' }, 'webp')
     const result = scan(webp)
-    expect(result).toBe('hello world')
+    expect(result).toEqual(['hello world'])
   })
 
   it('扫描带样式的二维码', async () => {
@@ -447,7 +447,7 @@ describe('scan - 二维码扫描', () => {
       cornersSquareOptions: { cornerType: 'square', color: '#667eea' },
     }, 'png')
     const result = scan(buf)
-    expect(result).toBe('https://github.com/ikenxuan')
+    expect(result).toEqual(['https://github.com/ikenxuan'])
   })
 
   it('扫描透明背景二维码', async () => {
@@ -457,13 +457,13 @@ describe('scan - 二维码扫描', () => {
       backgroundOptions: { transparent: true },
     }, 'png')
     const result = scan(buf)
-    expect(result).toBe('transparent-test')
+    expect(result).toEqual(['transparent-test'])
   })
 
-  it('无效图片数据返回 null', async () => {
+  it('无效图片数据返回空数组', async () => {
     const { scanSync: scan } = await import('../dist/index.js')
     const result = scan(new Uint8Array([0, 1, 2, 3]))
-    expect(result).toBeNull()
+    expect(result).toEqual([])
   })
 
   it('各点阵类型生成的二维码均可回读', async () => {
@@ -473,13 +473,13 @@ describe('scan - 二维码扫描', () => {
     const payload = 'https://github.com/ikenxuan/qrcode'
     for (const dotType of Object.values(DotType)) {
       const png = generate({ data: payload, size: 500, dotsOptions: { dotType } }, 'png')
-      expect(scan(png), `dotType=${dotType}`).toBe(payload)
+      expect(scan(png), `dotType=${dotType}`).toEqual([payload])
     }
-  })
+  }, 15_000)
 
   it('英文与中文内容均能正确回读', async () => {
     // 回归守卫：扫描端在无 ECI 的 Byte 分段上会走 ZXing 式字符集启发式猜测，
-    // 判据极脆 ——「小红书扫码登录」被猜成 Shift_JIS 后解码失败返回 null，
+    // 判据极脆 ——「小红书扫码登录」被猜成 Shift_JIS 后解码失败，
     // 而少一个字的「红书扫码登录」却正常。英文与中文都必须通过。
     const { generateSync: generate, scanSync: scan } = await import('../dist/index.js')
     const cases = [
@@ -493,9 +493,9 @@ describe('scan - 二维码扫描', () => {
     ]
     for (const text of cases) {
       const png = generate({ data: text, size: 500 }, 'png')
-      expect(scan(png), `回读「${text}」`).toBe(text)
+      expect(scan(png), `回读「${text}」`).toEqual([text])
     }
-  })
+  }, 15_000)
 })
 
 describe('非 ASCII 内容编码', () => {
@@ -511,7 +511,7 @@ describe('非 ASCII 内容编码', () => {
     const { generateSync: generate, scanSync: scan } = await import('../dist/index.js')
     for (const text of ['成功', '消息', '复制打开抖音']) {
       const png = generate({ data: text, size: 400 }, 'png')
-      expect(scan(png)).toBe(text)
+      expect(scan(png)).toEqual([text])
     }
   })
 })

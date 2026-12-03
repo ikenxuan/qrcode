@@ -4,12 +4,13 @@
 //! 支持 PNG、JPEG、WebP 格式，内部使用多区域分块扫描与多种图像预处理策略
 //! 来提高在复杂场景（暗色背景、低对比度、小尺寸二维码等）下的识别率。
 
-use image::{DynamicImage, GrayImage, Luma};
+use image::{DynamicImage, GrayImage, Luma, Pixel, Rgb};
+use rxing::multi::qrcode::QRCodeMultiReader;
+use rxing::qrcode::QRCodeReader;
 use rxing::{
-    common::HybridBinarizer, BinaryBitmap, DecodeHints,
+    common::HybridBinarizer, multi::MultipleBarcodeReader, BinaryBitmap, DecodeHints,
     Luma8LuminanceSource, Point, Reader,
 };
-use rxing::qrcode::QRCodeReader;
 use serde::Serialize;
 
 /// 图片坐标系中的一个定位点。
@@ -43,22 +44,148 @@ pub struct ScanOutcome {
     pub circle: Option<ScanCircle>,
 }
 
+/// 用于候选合并和阅读顺序的近似码区；不暴露给 JS API。
+#[derive(Clone, Copy)]
+struct ScanBounds {
+    left: f32,
+    top: f32,
+    right: f32,
+    bottom: f32,
+}
+
+impl ScanBounds {
+    fn from_qr_points(points: &[ScanPoint]) -> Option<Self> {
+        if points.is_empty() {
+            return None;
+        }
+
+        // RXing 返回的前三点是三个定位图案中心。其跨度接近二维码边长，
+        // 按固定比例外扩以近似真实符号边界；排序和去重只依赖相对位置。
+        let finder_points = &points[..points.len().min(3)];
+        let min_x = finder_points
+            .iter()
+            .map(|point| point.x)
+            .fold(f32::INFINITY, f32::min);
+        let max_x = finder_points
+            .iter()
+            .map(|point| point.x)
+            .fold(f32::NEG_INFINITY, f32::max);
+        let min_y = finder_points
+            .iter()
+            .map(|point| point.y)
+            .fold(f32::INFINITY, f32::min);
+        let max_y = finder_points
+            .iter()
+            .map(|point| point.y)
+            .fold(f32::NEG_INFINITY, f32::max);
+        let span = (max_x - min_x).max(max_y - min_y).max(16.0);
+        let side = span * 1.4;
+        let center_x = (min_x + max_x) * 0.5;
+        let center_y = (min_y + max_y) * 0.5;
+
+        Some(Self {
+            left: center_x - side * 0.5,
+            top: center_y - side * 0.5,
+            right: center_x + side * 0.5,
+            bottom: center_y + side * 0.5,
+        })
+    }
+
+    fn from_circle(circle: ScanCircle) -> Self {
+        Self {
+            left: circle.cx - circle.r,
+            top: circle.cy - circle.r,
+            right: circle.cx + circle.r,
+            bottom: circle.cy + circle.r,
+        }
+    }
+
+    fn width(self) -> f32 {
+        (self.right - self.left).max(1.0)
+    }
+    fn height(self) -> f32 {
+        (self.bottom - self.top).max(1.0)
+    }
+    fn center(self) -> (f32, f32) {
+        (
+            (self.left + self.right) * 0.5,
+            (self.top + self.bottom) * 0.5,
+        )
+    }
+    fn diagonal(self) -> f32 {
+        self.width().hypot(self.height())
+    }
+
+    fn offset(&mut self, dx: u32, dy: u32) {
+        self.left += dx as f32;
+        self.right += dx as f32;
+        self.top += dy as f32;
+        self.bottom += dy as f32;
+    }
+
+    fn intersection_over_union(self, other: Self) -> f32 {
+        let width = (self.right.min(other.right) - self.left.max(other.left)).max(0.0);
+        let height = (self.bottom.min(other.bottom) - self.top.max(other.top)).max(0.0);
+        let intersection = width * height;
+        let union = self.width() * self.height() + other.width() * other.height() - intersection;
+        if union <= 0.0 {
+            0.0
+        } else {
+            intersection / union
+        }
+    }
+
+    fn overlaps_same_row(self, other: Self) -> bool {
+        let overlap = (self.bottom.min(other.bottom) - self.top.max(other.top)).max(0.0);
+        overlap >= self.height().min(other.height()) * 0.5
+    }
+}
+
 /// 内部解码结果，位置信息可能来自 rxing 定位点或抖音码检测器。
 struct LocatedText {
     text: String,
     points: Vec<ScanPoint>,
     circle: Option<ScanCircle>,
+    bounds: Option<ScanBounds>,
 }
 
 impl LocatedText {
     fn from_points(text: String, points: &[Point]) -> Self {
+        let points = points
+            .iter()
+            .map(|point| ScanPoint {
+                x: point.x,
+                y: point.y,
+            })
+            .collect::<Vec<_>>();
+        let bounds = ScanBounds::from_qr_points(&points);
         Self {
             text,
-            points: points
-                .iter()
-                .map(|point| ScanPoint { x: point.x, y: point.y })
-                .collect(),
+            points,
             circle: None,
+            bounds,
+        }
+    }
+
+    fn from_dy(result: crate::dy::DyDecode) -> Self {
+        let points = result
+            .points
+            .iter()
+            .map(|&(x, y)| ScanPoint {
+                x: x as f32,
+                y: y as f32,
+            })
+            .collect();
+        let circle = ScanCircle {
+            cx: result.center.0 as f32,
+            cy: result.center.1 as f32,
+            r: result.radius as f32,
+        };
+        Self {
+            text: result.text,
+            points,
+            circle: Some(circle),
+            bounds: Some(ScanBounds::from_circle(circle)),
         }
     }
 
@@ -71,202 +198,298 @@ impl LocatedText {
             circle.cx += dx as f32;
             circle.cy += dy as f32;
         }
+        if let Some(bounds) = &mut self.bounds {
+            bounds.offset(dx, dy);
+        }
     }
 }
 
-/// 扫描图片中的 QR 码，返回文本与位置信息
-///
-/// # Arguments
-/// * `image_bytes` - 图片文件的原始字节（PNG/JPEG/WebP）
-///
-/// # Returns
-/// 解码成功返回文本、图片尺寸和原图坐标下的位置，否则返回 None
-pub fn scan_qr_detailed(image_bytes: &[u8]) -> Option<ScanOutcome> {
-    let img = image::load_from_memory(image_bytes).ok()?;
+/// 扫描图片中的所有 QR 码，返回文本与原图坐标下的位置。
+pub fn scan_qr_all_detailed(image_bytes: &[u8]) -> Vec<ScanOutcome> {
+    let Ok(img) = image::load_from_memory(image_bytes) else {
+        return Vec::new();
+    };
     let gray = to_gray_with_white_bg(&img);
     let (width, height) = gray.dimensions();
-    let found = scan_gray_detailed(&gray)?;
-
-    Some(ScanOutcome {
-        text: found.text,
-        width,
-        height,
-        points: found.points,
-        circle: found.circle,
-    })
+    scan_gray_detailed(&gray)
+        .into_iter()
+        .map(|found| ScanOutcome {
+            text: found.text,
+            width,
+            height,
+            points: found.points,
+            circle: found.circle,
+        })
+        .collect()
 }
 
-/// 扫描图片中的 QR 码
-///
-/// # Arguments
-/// * `image_bytes` - 图片文件的原始字节（PNG/JPEG/WebP）
-///
-/// # Returns
-/// 解码成功返回 QR 码文本内容，否则返回 None
-pub fn scan_qr(image_bytes: &[u8]) -> Option<String> {
-    scan_qr_detailed(image_bytes).map(|outcome| outcome.text)
+/// 扫描图片中的所有 QR 码文本。
+pub fn scan_qr_all(image_bytes: &[u8]) -> Vec<String> {
+    scan_qr_all_detailed(image_bytes)
+        .into_iter()
+        .map(|item| item.text)
+        .collect()
 }
 
-fn scan_gray_detailed(gray: &GrayImage) -> Option<LocatedText> {
+fn scan_gray_detailed(gray: &GrayImage) -> Vec<LocatedText> {
     let (width, height) = gray.dimensions();
+    let mut found = try_decode(gray);
 
-    // 优先尝试直接解码全图
-    if let Some(r) = try_decode(gray) { return Some(r); }
-    // 常规检测器失败时，改按「整图即条码」再试一次
-    if let Some(r) = try_decode_pure(gray) { return Some(r); }
-    // 抖音码没有标准 QR 的定位图案，走独立的环采样解码
-    if let Some(r) = crate::dy::decode_gray_detailed(gray) {
-        return Some(LocatedText {
-            text: r.text,
-            points: r
-                .points
-                .iter()
-                .map(|&(x, y)| ScanPoint {
-                    x: x as f32,
-                    y: y as f32,
-                })
-                .collect(),
-            circle: Some(ScanCircle {
-                cx: r.center.0 as f32,
-                cy: r.center.1 as f32,
-                r: r.radius as f32,
-            }),
-        });
+    // 命中多个清晰码后仍补扫一次对比度增强版本，避免漏掉同图中的低对比度码。
+    // 只有一个或没有命中时，完整预处理集合本身已包含该增强版本。
+    if found.len() >= 2 {
+        found.extend(try_decode(&enhance_contrast(gray)));
+    } else {
+        found.extend(try_all_strategies(gray));
     }
-    // 全图多策略预处理后重试
-    if let Some(r) = try_all_strategies(gray) { return Some(r); }
-    // 大图启用分块扫描，逐区域检测
-    if width > 1024 || height > 1024 {
-        return scan_regions(gray, width, height);
+    if found.len() < 2 && (width > 1024 || height > 1024) {
+        found.extend(scan_regions(gray, width, height));
     }
-    None
+
+    // 标准 QR 的定位图案也会形成暗色连通域。先把已确认 QR 的近似码区
+    // 从抖音候选搜索中排除，避免对这些方形定位图案执行高成本环采样。
+    let excluded = found
+        .iter()
+        .filter_map(|item| item.bounds)
+        .map(|bounds| {
+            (
+                bounds.left as f64,
+                bounds.top as f64,
+                bounds.right as f64,
+                bounds.bottom as f64,
+            )
+        })
+        .collect::<Vec<_>>();
+    let dy = crate::dy::decode_gray_all_detailed_excluding(gray, &excluded)
+        .into_iter()
+        .map(LocatedText::from_dy)
+        .collect::<Vec<_>>();
+    found.extend(dy);
+    sort_and_deduplicate(found)
 }
-
-/// 将图片转为灰度，透明像素合成到白色背景上
-///
-/// 直接 `to_luma8()` 会忽略 alpha 通道，导致透明像素变为黑色，
-/// 与黑色 QR 码点阵无法区分。此函数先做 alpha compositing 再转灰度。
+/// 将图片转为灰度，透明像素合成到白色背景上。
 pub(crate) fn to_gray_with_white_bg(img: &DynamicImage) -> GrayImage {
     let rgba = img.to_rgba8();
     let (w, h) = rgba.dimensions();
     GrayImage::from_fn(w, h, |x, y| {
-        let p = rgba.get_pixel(x, y);
-        let a = p[3] as f64 / 255.0;
-        // src * alpha + white * (1 - alpha)
-        let r = p[0] as f64 * a + 255.0 * (1.0 - a);
-        let g = p[1] as f64 * a + 255.0 * (1.0 - a);
-        let b = p[2] as f64 * a + 255.0 * (1.0 - a);
-        Luma([(0.299 * r + 0.587 * g + 0.114 * b) as u8])
+        let pixel = rgba.get_pixel(x, y);
+        let alpha = pixel[3] as u32;
+        let composite = |channel: u8| ((channel as u32 * alpha + 255 * (255 - alpha)) / 255) as u8;
+        let rgb = Rgb([
+            composite(pixel[0]),
+            composite(pixel[1]),
+            composite(pixel[2]),
+        ]);
+        Luma([rgb.to_luma().0[0]])
     })
 }
-/// 使用 rxing QRCodeReader 尝试解码灰度图中的 QR 码
-///
-/// 启用 TryHarder 模式，会花更多时间寻找 QR 码，提高检测率。
-///
-/// 字符集：Byte 分段不带 ECI 时，规范没有约定编码，rxing 会退回 ZXing 的启发式
-/// 猜测（ISO-8859-1 / UTF-8 / Shift_JIS 三选一）。本库生成的一律是 UTF-8，所以
-/// 固定按 UTF-8 解；只有解出替换字符（说明内容确实不是 UTF-8）才退回启发式，
-/// 兼顾按老编码生成的存量二维码。
-fn try_decode(gray: &GrayImage) -> Option<LocatedText> {
-    match decode_with(gray, Some("UTF-8"), false) {
-        Some(text) if text.text.contains('\u{FFFD}') => decode_with(gray, None, false),
-        other => other,
+
+fn try_decode(gray: &GrayImage) -> Vec<LocatedText> {
+    let mut found = decode_multiple_with(gray, Some("UTF-8"));
+    if found.iter().any(|item| item.text.contains('\u{FFFD}')) {
+        let fallback = decode_multiple_with(gray, None);
+        for (item, fallback_item) in found.iter_mut().zip(fallback) {
+            if item.text.contains('\u{FFFD}') {
+                item.text = fallback_item.text;
+            }
+        }
     }
+
+    // PURE_BARCODE 只适用于整张图基本就是一个二维码；仅在多码检测器
+    // 没有识别任何内容时回退，避免把图内每个候选都错误地当成纯码图。
+    if found.is_empty() {
+        if let Some(found) = decode_with(gray, Some("UTF-8"), false) {
+            return vec![if found.text.contains('\u{FFFD}') {
+                decode_with(gray, None, false).unwrap_or(found)
+            } else {
+                found
+            }];
+        }
+        if let Some(found) = decode_with(gray, Some("UTF-8"), true) {
+            return vec![if found.text.contains('\u{FFFD}') {
+                decode_with(gray, None, true).unwrap_or(found)
+            } else {
+                found
+            }];
+        }
+    }
+    found
 }
 
-/// 按「整图即条码」的假设再试一次
-///
-/// rxing 的常规检测器在部分「符号 × 缩放」组合上会推出错误的采样网格，直接以
-/// NotFoundException 失败 —— 但二维码本身是完好的：同样的符号换个尺寸就能过，
-/// jsQR 等其它解码器也能正常读出。PURE_BARCODE 让检测器跳过透视校正、直接按
-/// 定位图案推算模块网格，正好治这一类。
-///
-/// 它假定二维码铺满整图，所以只能作为兜底，不能取代常规路径。
-fn try_decode_pure(gray: &GrayImage) -> Option<LocatedText> {
-    match decode_with(gray, Some("UTF-8"), true) {
-        Some(text) if text.text.contains('\u{FFFD}') => decode_with(gray, None, true),
-        other => other,
+fn decode_multiple_with(gray: &GrayImage, charset: Option<&str>) -> Vec<LocatedText> {
+    let (width, height) = gray.dimensions();
+    let Ok(source) = Luma8LuminanceSource::new(gray.as_raw().clone(), width, height) else {
+        return Vec::new();
+    };
+    let mut bitmap = BinaryBitmap::new(HybridBinarizer::new(source));
+    let mut hints = DecodeHints::default();
+    hints.TryHarder = Some(true);
+    if let Some(name) = charset {
+        hints.CharacterSet = Some(name.to_owned());
     }
+    let mut reader = QRCodeMultiReader::new();
+    reader
+        .decode_multiple_with_hints(&mut bitmap, &hints)
+        .map(|results| {
+            results
+                .into_iter()
+                .filter_map(|result| {
+                    let text = result.getText().to_string();
+                    (!text.is_empty()).then(|| LocatedText::from_points(text, result.getPoints()))
+                })
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
-/// 解码一次；`charset` 为 None 时交给 rxing 的启发式猜测，
-/// `pure` 为 true 时启用 PURE_BARCODE 路径
+/// rxing 的常规检测器与 PURE_BARCODE 兜底。
 fn decode_with(gray: &GrayImage, charset: Option<&str>, pure: bool) -> Option<LocatedText> {
     let (w, h) = gray.dimensions();
-    let data = gray.as_raw().clone();
-    let source = Luma8LuminanceSource::new(data, w, h).ok()?;
+    let source = Luma8LuminanceSource::new(gray.as_raw().clone(), w, h).ok()?;
     let mut bitmap = BinaryBitmap::new(HybridBinarizer::new(source));
     let mut hints = DecodeHints::default();
     hints.TryHarder = Some(true);
     hints.PureBarcode = Some(pure);
     if let Some(name) = charset {
-        hints.CharacterSet = Some(name.to_string());
+        hints.CharacterSet = Some(name.to_owned());
     }
     let mut reader = QRCodeReader;
-    match reader.decode_with_hints(&mut bitmap, &hints) {
-        Ok(result) => {
-            let text = result.getText().to_string();
-            if text.is_empty() {
-                None
-            } else {
-                Some(LocatedText::from_points(text, result.getPoints()))
-            }
-        }
-        Err(_) => None,
-    }
+    let result = reader.decode_with_hints(&mut bitmap, &hints).ok()?;
+    let text = result.getText().to_string();
+    (!text.is_empty()).then(|| LocatedText::from_points(text, result.getPoints()))
 }
 
-/// 依次尝试多种图像预处理策略后解码
-///
-/// 当直接解码失败时，通过不同的预处理手段增强图像特征：
-/// - 二值化：使用 Otsu 自动阈值将灰度图转为黑白，消除中间灰度干扰
-/// - 锐化：增强边缘，使 QR 码轮廓更清晰
-/// - 对比度增强：直方图均衡化，改善低对比度图像
-/// - 组合策略：增强+二值化、锐化+二值化
-/// - 反色：处理白色 QR 码在深色背景上的情况
-/// - 二值化+反色：综合处理
-fn try_all_strategies(gray: &GrayImage) -> Option<LocatedText> {
+fn try_all_strategies(gray: &GrayImage) -> Vec<LocatedText> {
     let bin = binarize_otsu(gray);
-    if let Some(r) = try_decode(&bin) { return Some(r); }
     let sharp = sharpen(gray);
-    if let Some(r) = try_decode(&sharp) { return Some(r); }
     let contrast = enhance_contrast(gray);
-    if let Some(r) = try_decode(&contrast) { return Some(r); }
     let con_bin = binarize_otsu(&contrast);
-    if let Some(r) = try_decode(&con_bin) { return Some(r); }
     let sharp_bin = binarize_otsu(&sharp);
-    if let Some(r) = try_decode(&sharp_bin) { return Some(r); }
     let inv = invert(gray);
-    if let Some(r) = try_decode(&inv) { return Some(r); }
     let bin_inv = invert(&bin);
-    if let Some(r) = try_decode(&bin_inv) { return Some(r); }
-    None
+    [
+        &bin, &sharp, &contrast, &con_bin, &sharp_bin, &inv, &bin_inv,
+    ]
+    .into_iter()
+    .flat_map(try_decode)
+    .collect()
 }
 
-/// 多区域分块扫描
-///
-/// 对大图进行分块，在每个区域内独立执行完整的检测流程。
-/// 区域覆盖四角、边缘中点和中心，使用小/中/大三种块尺寸，
-/// 确保不同位置和大小的 QR 码都能被检测到。
-fn scan_regions(gray: &GrayImage, width: u32, height: u32) -> Option<LocatedText> {
+/// 多区域分块扫描；每个区域的结果最终与整图结果统一去重。
+fn scan_regions(gray: &GrayImage, width: u32, height: u32) -> Vec<LocatedText> {
     let small = 400.min((width.min(height) as f64 * 0.3) as u32);
     let medium = 600.min((width.min(height) as f64 * 0.5) as u32);
     let large = 800.min((width.max(height) as f64 * 0.6) as u32);
-    let regions = build_regions(width, height, small, medium, large);
+    let mut found = Vec::new();
 
-    for (x, y, w, h) in regions {
+    for (x, y, w, h) in build_regions(width, height, small, medium, large) {
         let region = extract_region(gray, x, y, w, h);
-        let mut found = try_decode(&region);
-        if found.is_none() { found = try_decode_pure(&region); }
-        if found.is_none() { found = try_all_strategies(&region); }
-        if let Some(mut found) = found {
-            found.offset(x, y);
-            return Some(found);
+        let mut region_found = try_decode(&region);
+        if region_found.is_empty() {
+            region_found = try_all_strategies(&region);
         }
+        for item in &mut region_found {
+            item.offset(x, y);
+        }
+        found.extend(region_found);
     }
-    None
+    found
 }
 
+fn same_location(a: &LocatedText, b: &LocatedText) -> bool {
+    let (Some(a), Some(b)) = (a.bounds, b.bounds) else {
+        return false;
+    };
+    if a.intersection_over_union(b) >= 0.5 {
+        return true;
+    }
+    let (ax, ay) = a.center();
+    let (bx, by) = b.center();
+    (ax - bx).hypot(ay - by) <= a.diagonal().min(b.diagonal()) * 0.15
+}
+
+fn sort_and_deduplicate(found: Vec<LocatedText>) -> Vec<LocatedText> {
+    let mut unique: Vec<LocatedText> = Vec::with_capacity(found.len());
+    for candidate in found {
+        if !unique
+            .iter()
+            .any(|existing| same_location(existing, &candidate))
+        {
+            unique.push(candidate);
+        }
+    }
+
+    let mut located: Vec<(usize, LocatedText)> = Vec::new();
+    let mut unlocated = Vec::new();
+    for (index, candidate) in unique.into_iter().enumerate() {
+        if candidate.bounds.is_some() {
+            located.push((index, candidate));
+        } else {
+            unlocated.push((index, candidate));
+        }
+    }
+    located.sort_by(|(index_a, a), (index_b, b)| {
+        let a_bounds = a.bounds.unwrap();
+        let b_bounds = b.bounds.unwrap();
+        a_bounds
+            .top
+            .total_cmp(&b_bounds.top)
+            .then_with(|| a_bounds.left.total_cmp(&b_bounds.left))
+            .then_with(|| index_a.cmp(index_b))
+    });
+
+    let mut rows: Vec<Vec<(usize, LocatedText)>> = Vec::new();
+    for candidate in located {
+        let bounds = candidate.1.bounds.unwrap();
+        let row = rows
+            .iter()
+            .enumerate()
+            .filter_map(|(row_index, items)| {
+                let overlap = items
+                    .iter()
+                    .filter_map(|(_, item)| item.bounds)
+                    .filter(|other| bounds.overlaps_same_row(*other))
+                    .count();
+                (overlap > 0).then_some((row_index, overlap))
+            })
+            .max_by_key(|(_, overlap)| *overlap)
+            .map(|(row_index, _)| row_index);
+        if let Some(row_index) = row {
+            rows[row_index].push(candidate);
+        } else {
+            rows.push(vec![candidate]);
+        }
+    }
+
+    rows.sort_by(|a, b| {
+        let top_a = a
+            .iter()
+            .filter_map(|(_, item)| item.bounds)
+            .map(|bounds| bounds.top)
+            .fold(f32::INFINITY, f32::min);
+        let top_b = b
+            .iter()
+            .filter_map(|(_, item)| item.bounds)
+            .map(|bounds| bounds.top)
+            .fold(f32::INFINITY, f32::min);
+        top_a.total_cmp(&top_b)
+    });
+    let mut output = Vec::with_capacity(rows.iter().map(Vec::len).sum::<usize>() + unlocated.len());
+    for row in rows {
+        let mut row = row;
+        row.sort_by(|(index_a, a), (index_b, b)| {
+            a.bounds
+                .unwrap()
+                .left
+                .total_cmp(&b.bounds.unwrap().left)
+                .then_with(|| index_a.cmp(index_b))
+        });
+        output.extend(row.into_iter().map(|(_, item)| item));
+    }
+    unlocated.sort_by_key(|(index, _)| *index);
+    output.extend(unlocated.into_iter().map(|(_, item)| item));
+    output
+}
 /// 构建扫描区域列表
 ///
 /// 返回 (x, y, width, height) 元组的列表，覆盖：

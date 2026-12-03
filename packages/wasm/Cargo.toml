@@ -17,7 +17,7 @@ qr-code-styling = { version = "0.2.4", default-features = false }
 # raster-images 用于解码 SVG 内嵌的 Logo / 右上角图片。
 resvg = { version = "0.48.1", default-features = false, features = ["raster-images"] }
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp"] }
-rxing = { version = "0.9.3", default-features = false, features = ["wasm_support", "encoding_rs", "qrcode", "decoders"] }
+rxing = { version = "0.9.3", default-features = false, features = ["wasm_support", "encoding_rs", "qrcode", "decoders", "multi_barcode_readers"] }
 
 [profile.release]
 lto = true

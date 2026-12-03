@@ -1,12 +1,12 @@
 use qr_code_styling::{
     config::{
-        BackgroundOptions, CornersSquareOptions, CornersDotOptions, DotsOptions, Gradient,
+        BackgroundOptions, CornersDotOptions, CornersSquareOptions, DotsOptions, Gradient,
         ImageOptions, QROptions,
     },
     types::{CornerDotType, CornerSquareType, DotType},
     Mode, QRCodeStyling, ShapeType,
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
 
 mod color;
@@ -14,11 +14,9 @@ mod dy;
 mod logo;
 mod scan;
 use color::parse_color;
-use dy::{
-    encode_text, render_raster, render_svg as render_dy_svg, EncodeOptions, RenderOptions,
-};
+use dy::{encode_text, render_raster, render_svg as render_dy_svg, EncodeOptions, RenderOptions};
 use logo::round_logo_corners;
-use scan::{scan_qr, scan_qr_detailed};
+use scan::{scan_qr_all, scan_qr_all_detailed};
 
 // ─── 配置结构体（从 JS 侧反序列化） ───────────────────────────────────────────
 
@@ -285,8 +283,8 @@ fn render_svg_raster(svg: &str, format: &str) -> Result<Vec<u8>, JsError> {
     let width = size.width() as u32;
     let height = size.height() as u32;
 
-    let mut pixmap = Pixmap::new(width, height)
-        .ok_or_else(|| JsError::new("Failed to create pixmap"))?;
+    let mut pixmap =
+        Pixmap::new(width, height).ok_or_else(|| JsError::new("Failed to create pixmap"))?;
 
     if format == "jpeg" {
         pixmap.fill(Color::WHITE);
@@ -336,23 +334,25 @@ pub fn generate_svg(options: JsValue) -> Result<String, JsError> {
     qr.render_svg().map_err(|e| JsError::new(&format!("{e}")))
 }
 
-/// 扫描图片中的 QR 码
+/// 扫描图片中的全部 QR 码。
 ///
-/// 支持 PNG、JPEG、WebP 格式，返回解码后的文本内容
+/// 支持 PNG、JPEG、WebP 格式；始终返回数组，未识别到时为空数组。
 #[wasm_bindgen]
-pub fn scan(image_data: &[u8]) -> Option<String> {
-    scan_qr(image_data)
+pub fn scan(image_data: &[u8]) -> Result<JsValue, JsError> {
+    scan_values_to_js(&scan_qr_all(image_data))
 }
 
-/// 扫描图片中的 QR 码，返回文本和原图坐标下的位置信息
+/// 扫描图片中的二维码，返回文本和原图坐标下的位置信息。
 ///
-/// 返回 `{ text, width, height, points, circle }`。`points` 是定位点：
-/// 标准二维码为定位图案中心，抖音码为圆心或三个圆形标记中心；
-/// 抖音码的 `circle` 是覆盖数据环的圆形范围。
+/// 始终返回按图片阅读顺序排列的结果对象数组，未识别到时为空数组。
+/// `points` 是定位点；抖音码的 `circle` 是覆盖数据环的圆形范围。
 #[wasm_bindgen(js_name = "scanDetailed")]
-pub fn scan_detailed(image_data: &[u8]) -> Option<JsValue> {
-    let outcome = scan_qr_detailed(image_data)?;
-    serde_wasm_bindgen::to_value(&outcome).ok()
+pub fn scan_detailed(image_data: &[u8]) -> Result<JsValue, JsError> {
+    scan_values_to_js(&scan_qr_all_detailed(image_data))
+}
+
+fn scan_values_to_js<T: Serialize>(values: &[T]) -> Result<JsValue, JsError> {
+    serde_wasm_bindgen::to_value(values).map_err(|error| JsError::new(&error.to_string()))
 }
 
 /// 解析抖音码生成参数。
@@ -448,3 +448,6 @@ mod tests {
         assert!(image.get_pixel(4, 4).0.iter().all(|&v| v >= 250));
     }
 }
+
+#[cfg(test)]
+mod scan_tests;

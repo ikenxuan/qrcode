@@ -13,10 +13,9 @@ import { formatMegabytes } from './utils';
 const supportedImageTypes = new Set(['image/png', 'image/jpeg', 'image/webp']);
 
 /** 在原图上叠加识别到的二维码范围。 */
-function ScanOverlay({ details }: { details: ScanDetails }) {
-  const { width, height } = details;
-  const shape = getOverlayShape(details);
-  if (!width || !height || !shape) return null;
+function ScanOverlay({ details }: { details: ScanDetails[] }) {
+  const { width = 0, height = 0 } = details[0] ?? {};
+  if (!width || !height || !details.length) return null;
 
   const strokeWidth = Math.max(2, Math.max(width, height) * 0.007);
   const shapeProps = {
@@ -34,14 +33,19 @@ function ScanOverlay({ details }: { details: ScanDetails }) {
       preserveAspectRatio="none"
       viewBox={`0 0 ${width} ${height}`}
     >
-      {shape.kind === 'circle' ? (
-        <circle cx={shape.cx} cy={shape.cy} r={shape.r} {...shapeProps} />
-      ) : (
-        <polygon
-          points={shape.points.map((point) => `${point.x},${point.y}`).join(' ')}
-          {...shapeProps}
-        />
-      )}
+      {details.map((detail, index) => {
+        const shape = getOverlayShape(detail);
+        if (!shape) return null;
+        return shape.kind === 'circle' ? (
+          <circle key={index} cx={shape.cx} cy={shape.cy} r={shape.r} {...shapeProps} />
+        ) : (
+          <polygon
+            key={index}
+            points={shape.points.map((point) => `${point.x},${point.y}`).join(' ')}
+            {...shapeProps}
+          />
+        );
+      })}
     </svg>
   );
 }
@@ -138,7 +142,7 @@ export function UploadScanPanel({
 }: {
   fileInputRef: RefObject<HTMLInputElement | null>;
   previewUrl: string;
-  details: ScanDetails | null;
+  details: ScanDetails[] | null;
   uploadResult: string;
   onScanUpload: (file: File | undefined) => void;
 }) {

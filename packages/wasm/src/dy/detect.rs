@@ -155,17 +155,42 @@ fn largest_non_border_component(
     best
 }
 
-/// 找到名片码的白色圆盘，返回 `(cx, cy, radius)`。
-pub fn find_bright_disk(gray: &GrayImage) -> Option<(f64, f64, f64)> {
+/// 收集图中所有近似圆形的名片码白色圆盘，按圆度排序。
+fn bright_disk_candidates(gray: &GrayImage) -> Vec<ComponentStats> {
+    const MIN_SIDE: i64 = 16;
+
     let (width, height) = gray.dimensions();
     let bright = threshold_mask(gray, |value| value > 200);
-    let found = largest_non_border_component(&bright, width as usize, height as usize)?;
-    Some((
-        found.cx,
-        found.cy,
-        (found.width + found.height) as f64 / 4.0,
-    ))
+    let stats = connected_components(&bright, width as usize, height as usize);
+    let mut scored = Vec::new();
+
+    for stat in stats.iter().skip(1) {
+        if stat.width < MIN_SIDE || stat.height < MIN_SIDE {
+            continue;
+        }
+        if stat.x <= 1
+            || stat.y <= 1
+            || stat.x + stat.width >= width as i64 - 1
+            || stat.y + stat.height >= height as i64 - 1
+        {
+            continue;
+        }
+        let aspect = stat.width as f64 / stat.height as f64;
+        if !(0.75..=1.33).contains(&aspect) {
+            continue;
+        }
+        let fill = stat.area as f64 / (stat.width * stat.height) as f64;
+        if !(0.55..=0.95).contains(&fill) {
+            continue;
+        }
+        let score = (fill - std::f64::consts::FRAC_PI_4).abs() + (aspect - 1.0).abs() * 0.5;
+        scored.push((score, *stat));
+    }
+
+    scored.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(Ordering::Equal));
+    scored.into_iter().map(|(_, stat)| stat).collect()
 }
+
 
 /// 求三个点的外心；三点共线时返回 `None`。
 pub fn circumcenter(points: &[(f64, f64); 3]) -> Option<(f64, f64)> {
@@ -310,12 +335,11 @@ pub fn find_finders(
     })
 }
 
-/// 不依赖中心圆盘，直接在整张图中寻找三个定位圆环。
+/// 不依赖中心圆盘，在整张图中枚举多个名片码的定位圆环组合。
 ///
-/// 中心换成自定义图片后，深色圆盘会消失，`find_finders` 依赖的白色圆盘
-/// 半径也会变成中心留白，无法再作为尺度参考。这里改为按形状挑选环形
-/// 连通域，再用“三个点近似正方形分布”筛选定位环。
-pub fn find_finders_global(gray: &GrayImage) -> Option<FinderResult> {
+/// 每轮选取评分最高的有效三点组合并移除其定位点，再继续查找不重叠的
+/// 组合。这样多个中心被替换的名片码不会共享一个全局最佳组合。
+pub fn find_finders_global(gray: &GrayImage) -> Vec<FinderResult> {
     let (width, height) = gray.dimensions();
     let min_side = width.min(height) as f64;
     let dark = threshold_mask(gray, |value| value < 128);
@@ -356,7 +380,7 @@ pub fn find_finders_global(gray: &GrayImage) -> Option<FinderResult> {
     }
 
     if candidates.len() < 3 {
-        return None;
+        return Vec::new();
     }
 
     candidates.sort_by(|a, b| {
@@ -366,79 +390,104 @@ pub fn find_finders_global(gray: &GrayImage) -> Option<FinderResult> {
             .then_with(|| a.y.partial_cmp(&b.y).unwrap_or(Ordering::Equal))
     });
 
-    let top = &candidates[..candidates.len().min(12)];
-    let mut best: Option<(u64, (f64, f64), f64, [(f64, f64); 3])> = None;
+    let mut remaining = candidates;
+    let mut results: Vec<FinderResult> = Vec::new();
+    loop {
+        let top = &remaining[..remaining.len().min(12)];
+        let mut best: Option<(u64, [usize; 3], (f64, f64), f64, [(f64, f64); 3])> = None;
 
-    for i in 0..top.len() {
-        for j in (i + 1)..top.len() {
-            for k in (j + 1)..top.len() {
-                let trio = [top[i], top[j], top[k]];
-                let area_min = trio.iter().map(|item| item.area).min().unwrap_or(0);
-                let area_max = trio.iter().map(|item| item.area).max().unwrap_or(0);
-                if area_min == 0 || area_max > area_min * 2 {
-                    continue;
-                }
-                let points = [
-                    (trio[0].x, trio[0].y),
-                    (trio[1].x, trio[1].y),
-                    (trio[2].x, trio[2].y),
-                ];
-                let Some(cc) = circumcenter(&points) else {
-                    continue;
-                };
-                if cc.0 < 0.0 || cc.1 < 0.0 || cc.0 > width as f64 || cc.1 > height as f64 {
-                    continue;
-                }
-                // 三个定位环到圆心的距离应当一致；这一条同时排除
-                // 近似共线、外心飘远的组合。
-                let distances = [
-                    (points[0].0 - cc.0).hypot(points[0].1 - cc.1),
-                    (points[1].0 - cc.0).hypot(points[1].1 - cc.1),
-                    (points[2].0 - cc.0).hypot(points[2].1 - cc.1),
-                ];
-                let distance_max = distances.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-                let distance_min = distances.iter().copied().fold(f64::INFINITY, f64::min);
-                if distance_min <= 0.0 || distance_max / distance_min > 1.08 {
-                    continue;
-                }
+        for i in 0..top.len() {
+            for j in (i + 1)..top.len() {
+                for k in (j + 1)..top.len() {
+                    let trio = [top[i], top[j], top[k]];
+                    let area_min = trio.iter().map(|item| item.area).min().unwrap_or(0);
+                    let area_max = trio.iter().map(|item| item.area).max().unwrap_or(0);
+                    if area_min == 0 || area_max > area_min * 2 {
+                        continue;
+                    }
+                    let points = [
+                        (trio[0].x, trio[0].y),
+                        (trio[1].x, trio[1].y),
+                        (trio[2].x, trio[2].y),
+                    ];
+                    let Some(center) = circumcenter(&points) else {
+                        continue;
+                    };
+                    if center.0 < 0.0
+                        || center.1 < 0.0
+                        || center.0 > width as f64
+                        || center.1 > height as f64
+                    {
+                        continue;
+                    }
+                    let distances = [
+                        (points[0].0 - center.0).hypot(points[0].1 - center.1),
+                        (points[1].0 - center.0).hypot(points[1].1 - center.1),
+                        (points[2].0 - center.0).hypot(points[2].1 - center.1),
+                    ];
+                    let distance_max = distances.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+                    let distance_min = distances.iter().copied().fold(f64::INFINITY, f64::min);
+                    if distance_min <= 0.0 || distance_max / distance_min > 1.08 {
+                        continue;
+                    }
 
-                let mut angles = [
-                    (points[0].1 - cc.1).atan2(points[0].0 - cc.0),
-                    (points[1].1 - cc.1).atan2(points[1].0 - cc.0),
-                    (points[2].1 - cc.1).atan2(points[2].0 - cc.0),
-                ];
-                angles.sort_by(|a, b| a.partial_cmp(b).unwrap_or(Ordering::Equal));
-                let tau = std::f64::consts::TAU;
-                let gaps = [
-                    (angles[1] - angles[0]).rem_euclid(tau),
-                    (angles[2] - angles[1]).rem_euclid(tau),
-                    (angles[0] + tau - angles[2]).rem_euclid(tau),
-                ];
-                // 三个定位环在 45° / 135° / 225°，间隔约为 90°、90°、180°。
-                if gaps.iter().copied().fold(f64::INFINITY, f64::min)
-                    < 30.0_f64.to_radians()
-                {
-                    continue;
-                }
+                    let mut angles = [
+                        (points[0].1 - center.1).atan2(points[0].0 - center.0),
+                        (points[1].1 - center.1).atan2(points[1].0 - center.0),
+                        (points[2].1 - center.1).atan2(points[2].0 - center.0),
+                    ];
+                    angles.sort_by(|a, b| a.partial_cmp(b).unwrap_or(Ordering::Equal));
+                    let tau = std::f64::consts::TAU;
+                    let mut gaps = [
+                        (angles[1] - angles[0]).rem_euclid(tau),
+                        (angles[2] - angles[1]).rem_euclid(tau),
+                        (angles[0] + tau - angles[2]).rem_euclid(tau),
+                    ];
+                    // 三个定位环在 45° / 135° / 225°，圆周间隔应接近 90°、90°、180°。
+                    gaps.sort_by(|a, b| a.partial_cmp(b).unwrap_or(Ordering::Equal));
+                    let quarter_turn = std::f64::consts::FRAC_PI_2;
+                    let angle_tolerance = 12.0_f64.to_radians();
+                    if (gaps[0] - quarter_turn).abs() > angle_tolerance
+                        || (gaps[1] - quarter_turn).abs() > angle_tolerance
+                        || (gaps[2] - 2.0 * quarter_turn).abs() > 2.0 * angle_tolerance
+                    {
+                        continue;
+                    }
 
-                let distance = distances.iter().sum::<f64>() / 3.0;
-                let score = trio.iter().map(|item| item.area).sum::<u64>();
-                if best.as_ref().is_none_or(|current| score > current.0) {
-                    best = Some((score, cc, distance, points));
+                    let distance = distances.iter().sum::<f64>() / 3.0;
+                    let score = trio.iter().map(|item| item.area).sum::<u64>();
+                    if best.as_ref().is_none_or(|current| score > current.0) {
+                        best = Some((score, [i, j, k], center, distance, points));
+                    }
                 }
             }
         }
+
+        let Some((_, indices, center, distance, points)) = best else {
+            break;
+        };
+        let duplicate_center = results.iter().any(|existing| {
+            (existing.center.0 - center.0).hypot(existing.center.1 - center.1)
+                < existing.distance.min(distance) * 0.25
+        });
+        if !duplicate_center {
+            results.push(FinderResult {
+                center,
+                distance,
+                points,
+            });
+        }
+        for index in indices.into_iter().rev() {
+            remaining.remove(index);
+        }
+        if remaining.len() < 3 {
+            break;
+        }
     }
 
-    let (_, center, distance, points) = best?;
-    Some(FinderResult {
-        center,
-        distance,
-        points,
-    })
+    results
 }
-
-/// 以 `base` 为中心、`+/- span` 为范围生成一组尺度因子。
+/// 生成以基础尺度为中心的均匀搜索网格。
 pub fn scale_grid(base: f64, steps: usize, span: f64) -> Vec<f64> {
     if steps <= 1 {
         return vec![base];
@@ -450,15 +499,8 @@ pub fn scale_grid(base: f64, steps: usize, span: f64) -> Vec<f64> {
         })
         .collect()
 }
-
 /// 收集图中所有近似实心圆形的暗色连通域，按圆度排序。
-///
-/// 作品分享码的中心圆盘在整张截图里往往不是最大的暗色块（深色弹窗、
-/// 视频画面都可能更大），因此不能只取最大连通域。这里按“接近圆盘”
-/// 的形状筛选：外接框近似正方形、填充率接近 π/4，再用填充率和长宽比
-/// 给圆度打分。
 fn dark_disk_candidates(gray: &GrayImage) -> Vec<ComponentStats> {
-    const MAX_CANDIDATES: usize = 8;
     const MIN_SIDE: i64 = 16;
 
     let (width, height) = gray.dimensions();
@@ -490,19 +532,10 @@ fn dark_disk_candidates(gray: &GrayImage) -> Vec<ComponentStats> {
     }
 
     scored.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(Ordering::Equal));
-    scored
-        .into_iter()
-        .take(MAX_CANDIDATES)
-        .map(|(_, stat)| stat)
-        .collect()
+    scored.into_iter().map(|(_, stat)| stat).collect()
 }
 
 /// 返回中心/尺度假设，按可信度从高到低排列。
-///
-/// - 实心暗盘（作品分享码）；
-/// - 图中其他近似圆形的暗色块（暗盘不是最大暗块时的兜底）；
-/// - 白色名片上的三个定位标记（名片码）；
-/// - 白色圆盘质心加校准半径（兜底方案）。
 pub fn locator_candidates(gray: &GrayImage) -> Vec<Locator> {
     let (width, height) = gray.dimensions();
     let mut locators = Vec::new();
@@ -521,7 +554,6 @@ pub fn locator_candidates(gray: &GrayImage) -> Vec<Locator> {
     }
 
     for disk in dark_disk_candidates(gray) {
-        // 与最大暗块重复的候选跳过。
         if largest.is_some_and(|found| {
             (found.cx - disk.cx).hypot(found.cy - disk.cy) < 2.0
                 && (found.width - disk.width).abs() <= 2
@@ -539,8 +571,10 @@ pub fn locator_candidates(gray: &GrayImage) -> Vec<Locator> {
         });
     }
 
-    if let Some((bx, by, bright_radius)) = find_bright_disk(gray) {
-        if let Some(finders) = find_finders(gray, (bx, by), bright_radius) {
+    for disk in bright_disk_candidates(gray) {
+        let center = (disk.cx, disk.cy);
+        let radius = (disk.width + disk.height) as f64 / 4.0;
+        if let Some(finders) = find_finders(gray, center, radius) {
             locators.push(Locator {
                 center: finders.center,
                 scale_base: finders.distance / FINDER_DISTANCE,
@@ -550,15 +584,15 @@ pub fn locator_candidates(gray: &GrayImage) -> Vec<Locator> {
             });
         }
         locators.push(Locator {
-            center: (bx, by),
-            scale_base: bright_radius / BRIGHT_DISK_RADIUS,
+            center,
+            scale_base: radius / BRIGHT_DISK_RADIUS,
             span: 0.05,
             steps: 21,
-            points: vec![(bx, by)],
+            points: vec![center],
         });
     }
 
-    if let Some(finders) = find_finders_global(gray) {
+    for finders in find_finders_global(gray) {
         let scale_base = finders.distance / FINDER_DISTANCE;
         let duplicate = locators.iter().any(|locator| {
             (locator.center.0 - finders.center.0).hypot(locator.center.1 - finders.center.1) < 2.0
@@ -577,7 +611,6 @@ pub fn locator_candidates(gray: &GrayImage) -> Vec<Locator> {
 
     locators
 }
-
 /// 带常量白色边界的双线性采样。
 ///
 /// 与常见的图像重采样约定一致：越界像素按 255（白色）处理。
@@ -720,5 +753,58 @@ fn otsu_threshold(values: &[[f64; RING_MODULES]; MAX_RINGS]) -> f64 {
         }
     }
     threshold
+}
+
+
+#[cfg(test)]
+mod tests {
+    use image::{imageops, DynamicImage, GrayImage, Luma, Rgba, RgbaImage};
+
+    use super::{find_finders_global, locator_candidates};
+    use crate::scan_tests::dy_image_with_gray_center;
+
+    #[test]
+    fn finds_each_global_finder_group_for_multiple_custom_center_codes() {
+        let mut canvas = RgbaImage::from_pixel(1040, 360, Rgba([255, 255, 255, 255]));
+        for (index, text) in ["global-left", "global-middle", "global-right"]
+            .iter()
+            .enumerate()
+        {
+            let code = dy_image_with_gray_center(text, 300);
+            imageops::overlay(&mut canvas, &code, 20 + index as i64 * 350, 30);
+        }
+        let gray = DynamicImage::ImageRgba8(canvas).to_luma8();
+        let finders = find_finders_global(&gray);
+        let centers = finders.iter().map(|finder| finder.center.0).collect::<Vec<_>>();
+
+        assert_eq!(finders.len(), 3, "expected one global finder group per code; centers: {centers:?}");
+        for expected_x in [170.0, 520.0, 870.0] {
+            assert!(
+                centers.iter().any(|&x| (x - expected_x).abs() <= 2.0),
+                "expected global finder candidate near x={expected_x}; got {centers:?}"
+            );
+        }
+    }
+    #[test]
+    fn finds_multiple_bright_name_card_disks() {
+        let mut gray = GrayImage::from_pixel(700, 320, Luma([0]));
+        for center_x in [170i32, 530i32] {
+            for y in 70i32..250 {
+                for x in (center_x - 90)..(center_x + 90) {
+                    if (x - center_x).pow(2) + (y - 160).pow(2) <= 90i32.pow(2) {
+                        gray.put_pixel(x as u32, y as u32, Luma([255]));
+                    }
+                }
+            }
+        }
+
+        let centers = locator_candidates(&gray)
+            .into_iter()
+            .map(|locator| locator.center.0.round() as i32)
+            .collect::<Vec<_>>();
+
+        assert!(centers.iter().any(|&x| (x - 170).abs() <= 1));
+        assert!(centers.iter().any(|&x| (x - 530).abs() <= 1));
+    }
 }
 
