@@ -40,7 +40,7 @@ export const QRCodePlayground = () => {
   const [scanResult, setScanResult] = useState('尚未扫描');
   const [uploadResult, setUploadResult] = useState('等待上传图片');
   const [uploadPreviewUrl, setUploadPreviewUrl] = useState('');
-  const [uploadDetails, setUploadDetails] = useState<ScanDetails | null>(null);
+  const [uploadDetails, setUploadDetails] = useState<ScanDetails[] | null>(null);
   const [selectedCodeKey, setSelectedCodeKey] = useState<CodeSampleKey>('node');
   const [copiedCodeKey, setCopiedCodeKey] = useState<CodeSampleKey | ''>('');
 
@@ -192,7 +192,7 @@ export const QRCodePlayground = () => {
         : await qr.generate(qrOptions, 'png', 'binary');
       const result = await qr.scan(image);
       if (scanVersion === currentScanVersionRef.current) {
-        setScanResult(result ?? '未识别到二维码');
+        setScanResult(result.length ? result.map((text, index) => (index + 1) + '. ' + text).join('\n') : '未识别到二维码');
       }
     }
     catch (reason) {
@@ -227,12 +227,13 @@ export const QRCodePlayground = () => {
       const details = await qr.scanDetailed(bytes);
       if (scanVersion !== uploadScanVersionRef.current) return;
 
-      setUploadDetails(details);
-      setUploadResult(details?.text ?? '未识别到二维码');
+      const results = details;
+      setUploadDetails(results);
+      setUploadResult(results.length ? results.map(({ text }, index) => (index + 1) + '. ' + text).join('\n') : '未识别到二维码');
 
-      if (details) {
+      if (results.length) {
         try {
-          const annotated = await createAnnotatedImage(preview, details);
+          const annotated = await createAnnotatedImage(preview, results);
           if (scanVersion !== uploadScanVersionRef.current) {
             revokeObjectUrl(annotated);
             return;

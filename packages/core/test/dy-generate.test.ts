@@ -1,4 +1,7 @@
 import { describe, it, expect } from 'vitest'
+import type { ScanDetailedResult, ScanDetails } from '../src/types.js'
+
+const onlyDetails = (result: ScanDetailedResult): ScanDetails | null => result[0] ?? null
 
 /**
  * 抖音码生成的端到端回归：生成 → 用同一套解码器扫回原文。
@@ -9,7 +12,7 @@ describe('generateDy - 抖音码', () => {
   it('默认样式可以解码回原文', async () => {
     const { generateDySync, scanDetailedSync } = await import('../dist/index.js')
     const png = generateDySync({ data: url })
-    const result = scanDetailedSync(png)
+    const result = onlyDetails(scanDetailedSync(png))
 
     expect(result?.text).toBe(url)
     expect(result?.circle).not.toBeNull()
@@ -18,7 +21,7 @@ describe('generateDy - 抖音码', () => {
 
   it('默认输出边长与官方比例一致', async () => {
     const { generateDySync, scanDetailedSync } = await import('../dist/index.js')
-    const result = scanDetailedSync(generateDySync({ data: url }))
+    const result = onlyDetails(scanDetailedSync(generateDySync({ data: url })))
 
     // 2 × (109 × 1.833 + 16) 向上取整。
     expect(result?.width).toBe(432)
@@ -27,7 +30,7 @@ describe('generateDy - 抖音码', () => {
 
   it('支持指定输出尺寸', async () => {
     const { generateDySync, scanDetailedSync } = await import('../dist/index.js')
-    const result = scanDetailedSync(generateDySync({ data: url, size: 400 }))
+    const result = onlyDetails(scanDetailedSync(generateDySync({ data: url, size: 400 })))
 
     expect(result?.text).toBe(url)
     expect(result?.width).toBe(400)
@@ -37,7 +40,7 @@ describe('generateDy - 抖音码', () => {
   it('支持中文内容', async () => {
     const { generateDySync, scanDetailedSync } = await import('../dist/index.js')
     const text = '抖音码测试'
-    const result = scanDetailedSync(generateDySync({ data: text }))
+    const result = onlyDetails(scanDetailedSync(generateDySync({ data: text })))
 
     expect(result?.text).toBe(text)
   })
@@ -54,13 +57,13 @@ describe('generateDy - 抖音码', () => {
       logo: false,
     })
 
-    expect(scanDetailedSync(png)?.text).toBe(url)
+    expect(onlyDetails(scanDetailedSync(png))?.text).toBe(url)
   })
 
   it('支持其它格式码', async () => {
     const { generateDySync, scanDetailedSync } = await import('../dist/index.js')
     const text = 'x'.repeat(51)
-    const result = scanDetailedSync(generateDySync({ data: text, formatCode: 6 }))
+    const result = onlyDetails(scanDetailedSync(generateDySync({ data: text, formatCode: 6 })))
 
     expect(result?.text).toBe(text)
   })
@@ -71,7 +74,7 @@ describe('generateDy - 抖音码', () => {
 
     expect(Buffer.byteLength(text)).toBeGreaterThan(38)
     expect(Buffer.byteLength(text)).toBeLessThanOrEqual(51)
-    expect(scanSync(generateDySync({ data: text }))).toBe(text)
+    expect(scanSync(generateDySync({ data: text }))).toEqual([text])
   })
 
   it('五环版式支持全部位图格式', async () => {
@@ -79,7 +82,7 @@ describe('generateDy - 抖音码', () => {
     const text = 'x'.repeat(51)
 
     for (const format of ['png', 'webp', 'jpeg'] as const) {
-      expect(scanSync(generateDySync({ data: text, formatCode: 6 }, format)), format).toBe(text)
+      expect(scanSync(generateDySync({ data: text, formatCode: 6 }, format)), format).toEqual([text])
     }
   })
 
@@ -87,7 +90,7 @@ describe('generateDy - 抖音码', () => {
     const { generateDySync, scanSync } = await import('../dist/index.js')
     const text = 'https://bing.com'
 
-    expect(scanSync(generateDySync({ data: text, formatCode: 4 }))).toBe(text)
+    expect(scanSync(generateDySync({ data: text, formatCode: 4 }))).toEqual([text])
   })
 
   it('支持右上角图片槽位', async () => {
@@ -95,7 +98,7 @@ describe('generateDy - 抖音码', () => {
     const badge = generateSync({ data: 'badge' }, 'png')
     const png = generateDySync({ data: url, badgeImage: badge })
 
-    expect(scanDetailedSync(png)?.text).toBe(url)
+    expect(onlyDetails(scanDetailedSync(png))?.text).toBe(url)
   })
 
   it('base64 输出可以直接作为图片数据扫描', async () => {
@@ -103,7 +106,7 @@ describe('generateDy - 抖音码', () => {
     const base64 = generateDySync({ data: url }, 'png', 'base64')
 
     expect(typeof base64).toBe('string')
-    expect(scanSync(new Uint8Array(Buffer.from(base64, 'base64')))).toBe(url)
+    expect(scanSync(new Uint8Array(Buffer.from(base64, 'base64')))).toEqual([url])
   })
 
   it('支持 WebP 与 JPEG 输出', async () => {
@@ -111,8 +114,8 @@ describe('generateDy - 抖音码', () => {
     const webp = generateDySync({ data: url }, 'webp')
     const jpeg = generateDySync({ data: url }, 'jpeg')
 
-    expect(scanSync(webp)).toBe(url)
-    expect(scanSync(jpeg)).toBe(url)
+    expect(scanSync(webp)).toEqual([url])
+    expect(scanSync(jpeg)).toEqual([url])
   })
 
   it('支持 SVG 输出', async () => {
@@ -127,7 +130,7 @@ describe('generateDy - 抖音码', () => {
     const { generateDySync, scanSync } = await import('../dist/index.js')
     const png = generateDySync({ data: url, transparent: true })
 
-    expect(scanSync(png)).toBe(url)
+    expect(scanSync(png)).toEqual([url])
   })
 
   it('支持模块圆角与图片半径', async () => {
@@ -140,7 +143,7 @@ describe('generateDy - 抖音码', () => {
       badgeImage: badge,
     })
 
-    expect(scanSync(png)).toBe(url)
+    expect(scanSync(png)).toEqual([url])
   })
 
   it('支持全部外圈样式', async () => {
@@ -168,7 +171,7 @@ describe('generateDy - 抖音码', () => {
         frameCount: 28,
       })
 
-      expect(scanSync(png), frameStyle).toBe(url)
+      expect(scanSync(png), frameStyle).toEqual([url])
     }
   })
 
@@ -177,14 +180,14 @@ describe('generateDy - 抖音码', () => {
     const avatar = generateSync({ data: 'center image', size: 160 }, 'png')
     const png = generateDySync({ data: url, centerImage: avatar })
 
-    expect(scanSync(png)).toBe(url)
+    expect(scanSync(png)).toEqual([url])
   })
 
   it('异步 generateDy 同样支持', async () => {
     const { generateDy, scanSync } = await import('../dist/index.js')
     const png = await generateDy({ data: url })
 
-    expect(scanSync(png)).toBe(url)
+    expect(scanSync(png)).toEqual([url])
   })
 
   it('异步 generateDySvg 返回字符串', async () => {

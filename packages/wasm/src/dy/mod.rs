@@ -15,6 +15,8 @@ mod gf256;
 mod layout;
 mod render;
 
+pub use decoder::{decode_gray_all_detailed_excluding, DyDecode};
+#[cfg(test)]
 pub use decoder::decode_gray_detailed;
 pub use encoder::{encode_text, EncodeOptions};
 pub use render::{render_raster, render_svg, RenderOptions};

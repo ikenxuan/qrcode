@@ -5,7 +5,7 @@ description: 使用 scan 从 PNG、JPEG、WebP 图片中读取二维码文本。
 
 # 扫描二维码
 
-`scan(imageData)` 接收图片二进制，支持 PNG、JPEG、WebP。默认入口面向 Node.js，识别成功返回文本，失败返回 `null`。
+`scan(imageData)` 接收图片二进制，支持 PNG、JPEG、WebP。默认入口面向 Node.js，始终返回 `string[]`：未识别到时为空数组，识别到一个或多个码时都返回数组。数组按从上到下、每行从左到右排列；相同内容出现在不同位置时会分别保留。
 
 ## 抖音码
 
@@ -17,12 +17,13 @@ import { readFileSync } from 'node:fs';
 import { scan } from '@ikenxuan/qrcode';
 
 const image = readFileSync('douyin-code.png');
-const text = await scan(image); // 'https://bing.com'
+const results = await scan(image); // 单码和多码都返回数组；未命中时为空数组
+for (const text of results) console.log(text);
 ```
 
 ## 获取二维码位置
 
-需要把识别结果标在原图上时，使用 `scanDetailed(imageData)`，它会返回文本、原图尺寸和位置信息。
+需要把识别结果标在原图上时，使用 `scanDetailed(imageData)`，它会返回 `ScanDetails[]`，包含文本、原图尺寸和位置信息；单码也始终返回数组，未命中时为空数组。
 
 ```ts twoslash title="scan-detailed.ts"
 // @types: node
@@ -31,8 +32,9 @@ import { scanDetailed } from '@ikenxuan/qrcode';
 
 const image = readFileSync('qrcode.png');
 const result = await scanDetailed(image);
-// result?.points：定位点（标准二维码为定位图案中心；抖音码为圆心或三个圆形标记中心）
-// result?.circle：抖音码的圆心与半径
+for (const code of result) {
+  console.log(code.text, code.points, code.circle);
+}
 ```
 
 坐标均为原图像素坐标。同步版本为 `scanDetailedSync`，
@@ -44,8 +46,7 @@ const result = await scanDetailed(image);
 import { generate, scan } from '@ikenxuan/qrcode';
 
 const image = await generate({ data: 'hello qrcode' }, 'png');
-const text = await scan(image);
-//     ^?
+const texts = await scan(image);
 ```
 
 ## Node.js 扫描本地图片
@@ -56,11 +57,8 @@ import { readFileSync } from 'node:fs';
 import { scan } from '@ikenxuan/qrcode';
 
 const image = readFileSync('qrcode.png');
-const text = await scan(image);
-
-if (text) {
-  console.log('decoded:', text);
-}
+const texts = await scan(image);
+for (const text of texts) console.log('decoded:', text);
 ```
 
 ## 浏览器上传扫码
@@ -68,7 +66,7 @@ if (text) {
 ```ts twoslash title="scan-upload.ts"
 import { scan } from '@ikenxuan/qrcode/browser';
 
-export async function scanFile(file: File): Promise<string | null> {
+export async function scanFile(file: File): Promise<string[]> {
   const bytes = new Uint8Array(await file.arrayBuffer());
   return await scan(bytes);
 }
@@ -84,6 +82,6 @@ export async function scanFile(file: File): Promise<string | null> {
     扫码逻辑包含多区域分块扫描，但更清晰、更高对比度的原图仍然更稳。
   </Accordion>
   <Accordion title="识别失败会抛异常吗？">
-    一般不会。没有二维码、图片损坏或无效数据会返回 `null`。
+    一般不会。没有识别到二维码（包括有效图片中无码）会返回空数组；图片解码错误仍会按 API 约定抛出异常。
   </Accordion>
 </Accordions>

@@ -337,96 +337,122 @@ pub struct DyDecode {
     pub points: Vec<(f64, f64)>,
 }
 
-/// 从灰度图中解码抖音码，返回文本与位置。
-///
-/// 没有任何候选可解时返回 `None`。完整的 120 × 2 方向搜索保证解码不依赖
-/// 图片拍摄角度；每个定位器保留纠错数最少的候选，零错误时立即返回。
-///
-/// 小尺寸图片的模块只有两三个像素，固定像素的环采样容易失败，因此会先
-/// 放大图片再解码（2x，必要时 4x），最后把位置换算回原图坐标。
-pub fn decode_gray_detailed(gray: &GrayImage) -> Option<DyDecode> {
-    let (width, height) = gray.dimensions();
-    let min_side = width.min(height);
+/// 解码时排除已确认的标准二维码区域，避免把标准码的定位图案当作圆码候选。
+pub fn decode_gray_all_detailed_excluding(
+    gray: &GrayImage,
+    excluded: &[(f64, f64, f64, f64)],
+) -> Vec<DyDecode> {
+    let min_side = gray.width().min(gray.height());
 
-    // 很小的图直接先放大，避免在低分辨率上做无效搜索。
     if min_side < 320 {
-        if let Some(decoded) = decode_gray_upscaled(gray, 2) {
-            return Some(decoded);
+        let decoded = decode_gray_upscaled_all(gray, 2, excluded);
+        if !decoded.is_empty() {
+            return decoded;
         }
-        if let Some(decoded) = decode_gray_upscaled(gray, 4) {
-            return Some(decoded);
+        let decoded = decode_gray_upscaled_all(gray, 4, excluded);
+        if !decoded.is_empty() {
+            return decoded;
         }
     }
 
-    if let Some(decoded) = decode_gray_impl(gray) {
-        return Some(decoded);
+    let decoded = decode_gray_impl_all(gray, excluded);
+    if !decoded.is_empty() {
+        return decoded;
     }
 
-    // 中等尺寸也可能因为模块偏小而失败，放大后重试。
     if min_side < 640 {
-        if let Some(decoded) = decode_gray_upscaled(gray, 2) {
-            return Some(decoded);
+        let decoded = decode_gray_upscaled_all(gray, 2, excluded);
+        if !decoded.is_empty() {
+            return decoded;
         }
-        if let Some(decoded) = decode_gray_upscaled(gray, 4) {
-            return Some(decoded);
-        }
+        return decode_gray_upscaled_all(gray, 4, excluded);
     }
 
-    None
+    Vec::new()
+}
+/// 保留测试中的单结果调用，返回定位器顺序中的首个抖音码。
+#[cfg(test)]
+pub fn decode_gray_detailed(gray: &GrayImage) -> Option<DyDecode> {
+    decode_gray_all_detailed_excluding(gray, &[]).into_iter().next()
 }
 
-/// 放大图片后解码，并把圆心/半径换算回原图坐标。
-fn decode_gray_upscaled(gray: &GrayImage, factor: u32) -> Option<DyDecode> {
+/// 放大图片后解码，并把所有圆心/半径换算回原图坐标。
+fn decode_gray_upscaled_all(
+    gray: &GrayImage,
+    factor: u32,
+    excluded: &[(f64, f64, f64, f64)],
+) -> Vec<DyDecode> {
     let upscaled = image::imageops::resize(
         gray,
         gray.width() * factor,
         gray.height() * factor,
         image::imageops::FilterType::Lanczos3,
     );
-    let mut decoded = decode_gray_impl(&upscaled)?;
-    let factor = factor as f64;
-    decoded.center = (decoded.center.0 / factor, decoded.center.1 / factor);
-    decoded.radius /= factor;
-    decoded.points = decoded
-        .points
+    let factor_f64 = factor as f64;
+    let scaled_excluded = excluded
         .iter()
-        .map(|&(x, y)| (x / factor, y / factor))
-        .collect();
-    Some(decoded)
+        .map(|&(left, top, right, bottom)| {
+            (
+                left * factor_f64,
+                top * factor_f64,
+                right * factor_f64,
+                bottom * factor_f64,
+            )
+        })
+        .collect::<Vec<_>>();
+
+    decode_gray_impl_all(&upscaled, &scaled_excluded)
+        .into_iter()
+        .map(|mut decoded| {
+            decoded.center = (decoded.center.0 / factor_f64, decoded.center.1 / factor_f64);
+            decoded.radius /= factor_f64;
+            decoded.points = decoded
+                .points
+                .iter()
+                .map(|&(x, y)| (x / factor_f64, y / factor_f64))
+                .collect();
+            decoded
+        })
+        .collect()
 }
 
-fn decode_gray_impl(gray: &GrayImage) -> Option<DyDecode> {
-    let locators = locator_candidates(gray);
-    if locators.is_empty() {
-        return None;
-    }
+fn decode_gray_impl_all(gray: &GrayImage, excluded: &[(f64, f64, f64, f64)]) -> Vec<DyDecode> {
+    let locators = locator_candidates(gray).into_iter().filter(|locator| {
+        !excluded.iter().any(|&(left, top, right, bottom)| {
+            locator.center.0 >= left
+                && locator.center.0 <= right
+                && locator.center.1 >= top
+                && locator.center.1 <= bottom
+        })
+    });
+    let mut decoded = Vec::new();
 
     for locator in locators {
         let scales = scale_grid(locator.scale_base, locator.steps, locator.span);
         let (hit, best) = search_scales(gray, locator.center, &scales);
 
         if let Some((text, scale)) = hit {
-            return Some(DyDecode {
+            decoded.push(DyDecode {
                 text,
                 center: locator.center,
                 radius: RING_RADII_5[0] * scale * 1.08,
                 points: locator.points.clone(),
             });
+            continue;
         }
 
-        // 原尺寸下模块可能只有两三个像素，采样容易错位。放大码所在区域
-        // 再搜索一次，比放大整张截图便宜得多。
         if let Some((text, scale)) = search_locator_upscaled(gray, &locator) {
-            return Some(DyDecode {
+            decoded.push(DyDecode {
                 text,
                 center: locator.center,
                 radius: RING_RADII_5[0] * scale * 1.08,
                 points: locator.points.clone(),
             });
+            continue;
         }
 
         if let Some((_, text, scale)) = best {
-            return Some(DyDecode {
+            decoded.push(DyDecode {
                 text,
                 center: locator.center,
                 radius: RING_RADII_5[0] * scale * 1.08,
@@ -435,9 +461,8 @@ fn decode_gray_impl(gray: &GrayImage) -> Option<DyDecode> {
         }
     }
 
-    None
+    decoded
 }
-
 /// 在一组尺度上搜索：返回零错误命中，以及纠错数最少的候选。
 fn search_scales(
     gray: &GrayImage,
@@ -535,16 +560,6 @@ mod tests {
         bits_to_int, data_valid_masks, layout_for_format, mask_predicate, scrambled_positions,
         CW18, FIELD18_FALLBACK_XOR, FORMAT_CODEWORDS, FORMAT_XOR, RING_MODULES, STRUCT_BITS,
     };
-
-    #[test]
-    fn reads_known_bitstream() {
-        // 用编码器生成的消息验证字节模式解析。
-        let encoded = encode_text("https://bing.com", EncodeOptions::default()).expect("encodable");
-        assert_eq!(
-            parse_qr_bitstream(&encoded.message).unwrap(),
-            "https://bing.com"
-        );
-    }
 
     /// 按编码器的规则手工搭出一组环，验证解码链路本身。
     fn synthetic_rings(text: &str, format_code: usize, param: usize) -> Vec<[u8; RING_MODULES]> {

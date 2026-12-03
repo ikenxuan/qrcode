@@ -104,10 +104,10 @@ const dy = await generateDy({
   centerImage: avatar,
 })
 
-const text = await scan(png)
+const results = await scan(png) // 始终是字符串数组；按阅读顺序排列，未命中为空数组
 ```
 
-同步版本是 `generateSync`、`generateDySync`、`scanSync`。浏览器用 `@ikenxuan/qrcode/browser`，方法名一样，返回 Promise，计算放在 Web Worker 里跑。
+同步版本是 `generateSync`、`generateDySync`、`scanSync`。所有扫描 API 始终返回数组：未命中为空数组，命中结果按从上到下、每行从左到右排列。浏览器用 `@ikenxuan/qrcode/browser`，异步扫描返回相同契约，计算放在 Web Worker 里跑。
 
 ## 文档
 

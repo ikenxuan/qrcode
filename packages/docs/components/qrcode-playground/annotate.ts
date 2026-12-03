@@ -101,10 +101,10 @@ function loadImage(source: string): Promise<HTMLImageElement> {
  *
  * 这样在新标签页打开图片时，看到的就是已经框好二维码的成品图。
  */
-export async function createAnnotatedImage(source: string, details: ScanDetails): Promise<string> {
+export async function createAnnotatedImage(source: string, details: ScanDetails[]): Promise<string> {
   const image = await loadImage(source);
-  const width = image.naturalWidth || details.width;
-  const height = image.naturalHeight || details.height;
+  const width = image.naturalWidth || details[0]?.width || 1;
+  const height = image.naturalHeight || details[0]?.height || 1;
 
   // 超大截图做等比缩放，避免创建过大的 canvas。
   const scale = Math.min(1, 4096 / Math.max(width, height));
@@ -118,8 +118,9 @@ export async function createAnnotatedImage(source: string, details: ScanDetails)
   context.scale(scale, scale);
   context.drawImage(image, 0, 0, width, height);
 
-  const shape = getOverlayShape(details);
-  if (shape) {
+  for (const detail of details) {
+    const shape = getOverlayShape(detail);
+    if (!shape) continue;
     const strokeWidth = Math.max(2, Math.max(width, height) * 0.007);
 
     context.save();

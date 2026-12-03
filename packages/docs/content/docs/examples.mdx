@@ -61,7 +61,8 @@ const image = await generate({
 }, 'png');
 
 // 自检：确认嵌入 Logo 后依旧可解码
-if (await scan(image) !== data) {
+const decoded = await scan(image);
+if (decoded.length !== 1 || decoded[0] !== data) {
   throw new Error('嵌入 Logo 后二维码无法解码，请调小 imageSize');
 }
 ```
@@ -116,7 +117,7 @@ const expected = 'https://example.com/pay?id=2026';
 const image = await generate({ data: expected }, 'png');
 const actual = await scan(image);
 
-if (actual !== expected) {
+if (actual.length !== 1 || actual[0] !== expected) {
   throw new Error('QR code verification failed');
 }
 ```

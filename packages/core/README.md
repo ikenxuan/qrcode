@@ -26,7 +26,7 @@ const svg = await generateSvg({ data: 'https://example.com' })
 const dyPng = await generateDy({ data: 'https://bing.com' })
 
 // 扫描图片中的 QR 码 / 抖音码
-const result = await scan(png) // 'https://example.com'
+const results = await scan(png) // 始终为字符串数组，按阅读顺序排列；未命中为空数组
 
 ```
 
@@ -104,7 +104,7 @@ const svg = await generateDySvg({ data: 'https://bing.com' })
 |------|------|------|
 | `imageData` | `Uint8Array` | 图片文件的二进制数据（PNG/JPEG/WebP） |
 
-返回值：`Promise<string | null>`，解码成功返回 QR 码文本内容，未识别到返回 `null`。
+返回值：`Promise<string[]>`。始终返回数组，未识别到时为空数组；结果按从上到下、每行从左到右排列。相同内容出现在不同位置时会分别保留。
 
 除标准二维码外，`scan` 也会自动识别抖音码
 （`BEF_CODE_TYPE_DY_CODE`）。这类码没有标准 QR 的定位图案，常规解码失败后
@@ -112,7 +112,7 @@ const svg = await generateDySvg({ data: 'https://bing.com' })
 
 ### `scanDetailed(imageData)`
 
-异步扫描并返回文本与位置信息，返回 `Promise<ScanDetails | null>`：
+异步扫描并返回文本与位置信息，返回 `Promise<ScanDetails[]>`。始终返回按图片阅读顺序排列的数组，未识别到时为空数组：
 
 ```ts
 interface ScanDetails {
@@ -151,7 +151,7 @@ const png = await generate({ data: location.href }, 'png')
 const svg = await generateSvg({ data: location.href })
 const dyPng = await generateDy({ data: 'https://bing.com' }, 'png')
 const dySvg = await generateDySvg({ data: 'https://bing.com' })
-const text = await scan(png)
+const texts = await scan(png)
 ```
 
 ---
@@ -271,7 +271,7 @@ const b64 = await generate({
 // 扫描 QR 码
 import { readFileSync } from 'fs'
 const img = readFileSync('qrcode.png')
-const content = await scan(img) // 'https://example.com'
+const contents = await scan(img) // 始终为字符串数组，按阅读顺序排列
 ```
 
 ## 性能

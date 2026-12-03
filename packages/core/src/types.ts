@@ -133,6 +133,12 @@ export interface ScanDetails {
   circle: ScanCircle | null
 }
 
+/** scan / scanSync 返回的文本结果；按图片阅读顺序排列，未命中时为空数组。 */
+export type ScanResult = string[]
+
+/** scanDetailed / scanDetailedSync 返回的详细结果；按图片阅读顺序排列，未命中时为空数组。 */
+export type ScanDetailedResult = ScanDetails[]
+
 /** 根据编码方式推导返回类型 */
 export type GenerateResult<E extends Encoding> = E extends 'base64' ? string : Uint8Array<ArrayBuffer>
 

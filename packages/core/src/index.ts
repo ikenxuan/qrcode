@@ -7,12 +7,12 @@
  * @packageDocumentation
  */
 import { Worker } from 'node:worker_threads'
-import { DotType, CornerSquareType, CornerDotType, ShapeType, OutputFormat, DyModuleStyle, DyFrameStyle, type QRCodeOptions, type DyCodeOptions, type Encoding, type GenerateResult, type Gradient, type DotsOptions, type CornersSquareOptions, type CornersDotOptions, type ImageOptions, type BackgroundOptions, type ScanDetails } from './types.js'
+import { DotType, CornerSquareType, CornerDotType, ShapeType, OutputFormat, DyModuleStyle, DyFrameStyle, type QRCodeOptions, type DyCodeOptions, type Encoding, type GenerateResult, type Gradient, type DotsOptions, type CornersSquareOptions, type CornersDotOptions, type ImageOptions, type BackgroundOptions, type ScanDetails, type ScanResult, type ScanDetailedResult } from './types.js'
 import { generateSync, generateSvgSync, generateDySync, generateDySvgSync, scanSync, scanDetailedSync } from './sync.js'
 
 export { DotType, CornerSquareType, CornerDotType, ShapeType, OutputFormat, DyModuleStyle, DyFrameStyle }
 export { generateSync, generateSvgSync, generateDySync, generateDySvgSync, scanSync, scanDetailedSync }
-export type { Gradient, DotsOptions, CornersSquareOptions, CornersDotOptions, ImageOptions, BackgroundOptions, QRCodeOptions, DyCodeOptions, Encoding, GenerateResult, ScanPoint, ScanCircle, ScanDetails } from './types.js'
+export type { Gradient, DotsOptions, CornersSquareOptions, CornersDotOptions, ImageOptions, BackgroundOptions, QRCodeOptions, DyCodeOptions, Encoding, GenerateResult, ScanPoint, ScanCircle, ScanDetails, ScanResult, ScanDetailedResult } from './types.js'
 
 type WorkerRequest =
   | {
@@ -199,14 +199,14 @@ export const generateDySvg = async (options: DyCodeOptions): Promise<string> => 
  * import { scan } from '@ikenxuan/qrcode'
  *
  * const image = await readFile('qrcode.png')
- * const text = await scan(image)
+ * const texts = await scan(image)
  * ```
  *
  * @param imageData - 图片文件的二进制数据。
- * @returns Promise，resolve 后返回 QR 码内容字符串，未识别到则返回 `null`。
+ * @returns 按图片阅读顺序排列的字符串数组；未识别到时为空数组。
  */
-export const scan = async (imageData: Uint8Array): Promise<string | null> => {
-  return await runInWorker<string | null>({ method: 'scan', imageData })
+export const scan = async (imageData: Uint8Array): Promise<ScanResult> => {
+  return await runInWorker<ScanResult>({ method: 'scan', imageData })
 }
 
 /**
@@ -224,12 +224,12 @@ export const scan = async (imageData: Uint8Array): Promise<string | null> => {
  *
  * const image = await readFile('qrcode.png')
  * const result = await scanDetailed(image)
- * console.log(result?.text, result?.points)
+ * console.log(result.map(({ text, points }) => ({ text, points })))
  * ```
  *
  * @param imageData - 图片文件的二进制数据。
- * @returns Promise，resolve 后返回文本与位置信息，未识别到则返回 `null`。
+ * @returns 按图片阅读顺序排列的详细结果数组；未识别到时为空数组。
  */
-export const scanDetailed = async (imageData: Uint8Array): Promise<ScanDetails | null> => {
-  return await runInWorker<ScanDetails | null>({ method: 'scanDetailed', imageData })
+export const scanDetailed = async (imageData: Uint8Array): Promise<ScanDetailedResult> => {
+  return await runInWorker<ScanDetailedResult>({ method: 'scanDetailed', imageData })
 }

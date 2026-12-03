@@ -5,5 +5,7 @@ export default defineConfig({
   plugins: [wasm()],
   test: {
     include: ['test/**/*.test.ts'],
+    // WASM scans are CPU-bound; running the suites concurrently causes flaky timeouts.
+    fileParallelism: false,
   },
 })

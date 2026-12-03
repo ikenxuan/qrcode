@@ -181,8 +181,8 @@ ${optionsCode}
 const image: GenerateResult<'${state.encoding}'> = await generateDy(options, '${state.format}', '${state.encoding}');
 ${writeFile}
 
-const text = await scan(${scanInput});
-console.log(text);`;
+const texts = await scan(${scanInput});
+console.log(texts);`;
 }
 
 function createDyReactSample(state: PlaygroundState, hasBadge: boolean, hasCenter: boolean) {
@@ -398,8 +398,8 @@ ${optionsCode}
 const image: GenerateResult<'${state.encoding}'> = await generate(options, '${state.format}', '${state.encoding}');
 ${writeFile}
 
-const text = await scan(${scanInput});
-console.log(text);`;
+const texts = await scan(${scanInput});
+console.log(texts);`;
 }
 
 function createReactSample(state: PlaygroundState, hasLogo: boolean, hasCenter: boolean) {

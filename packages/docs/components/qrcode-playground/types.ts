@@ -1,5 +1,6 @@
 export type QRCodeModule = typeof import('@ikenxuan/qrcode/browser');
 export type ScanDetails = import('@ikenxuan/qrcode/browser').ScanDetails;
+export type ScanDetailedResult = import('@ikenxuan/qrcode/browser').ScanDetailedResult;
 export type ScanPoint = import('@ikenxuan/qrcode/browser').ScanPoint;
 export type QRCodeOptions = import('@ikenxuan/qrcode/browser').QRCodeOptions;
 export type OutputFormat = import('@ikenxuan/qrcode/browser').OutputFormat;

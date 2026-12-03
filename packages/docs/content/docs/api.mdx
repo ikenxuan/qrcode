@@ -93,7 +93,7 @@ declare function generateDySvg(options: DyCodeOptions): Promise<string>;
 ## scan
 
 ```ts twoslash title="scan-signature.ts"
-declare function scan(imageData: Uint8Array): Promise<string | null>;
+declare function scan(imageData: Uint8Array): Promise<string[]>;
 ```
 
 ## 同步 API
@@ -101,7 +101,7 @@ declare function scan(imageData: Uint8Array): Promise<string | null>;
 同步 API 从默认入口导出，在当前线程执行，会阻塞调用线程。
 
 ```ts twoslash title="sync-signatures.ts"
-import type { DyCodeOptions, Encoding, GenerateResult, OutputFormat, QRCodeOptions } from '@ikenxuan/qrcode';
+import type { DyCodeOptions, Encoding, GenerateResult, OutputFormat, QRCodeOptions, ScanDetails } from '@ikenxuan/qrcode';
 
 declare function generateSync<E extends Encoding = 'binary'>(
   options: QRCodeOptions,
@@ -119,7 +119,11 @@ declare function generateDySync<E extends Encoding = 'binary'>(
 
 declare function generateDySvgSync(options: DyCodeOptions): string;
 
-declare function scanSync(imageData: Uint8Array): string | null;
+declare function scanSync(imageData: Uint8Array): string[];
+
+declare function scanDetailed(imageData: Uint8Array): Promise<ScanDetails[]>;
+
+declare function scanDetailedSync(imageData: Uint8Array): ScanDetails[];
 ```
 
 ## 浏览器入口
@@ -140,12 +144,12 @@ const png = await generate({ data: 'https://example.com' }, 'png');
 const svg = await generateSvg({ data: 'https://example.com' });
 const dyPng = await generateDy({ data: 'https://bing.com' }, 'png');
 const dySvg = await generateDySvg({ data: 'https://bing.com' });
-const text = await scan(png);
+const texts = await scan(png);
 
 png;
 svg;
 dyPng;
-text;
+texts;
 ```
 
 ## QRCodeOptions
