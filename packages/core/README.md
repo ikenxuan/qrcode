@@ -35,6 +35,8 @@ WASM 已内联，import 即用，无需初始化，无需关心 `.wasm` 文件�
 异步 API 会通过 Node.js 的 `worker_threads` 执行，避免阻塞主线程。浏览器端请使用
 `@ikenxuan/qrcode/browser` 子路径入口，它不依赖 Node.js 内置模块，并通过浏览器 Web Worker 执行 WASM 计算。
 
+QR 扫描采用候选检测后逐个解码，并对低对比度、反色输入做有限重试；多码结果仍按位置排序，重复 payload 不会被合并。均匀空白图会提前返回。Node 异步 API 复用常驻 worker，首次调用包含 worker 启动成本，后续请求复用同一线程。
+
 ---
 
 ## API

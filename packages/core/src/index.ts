@@ -6,95 +6,20 @@
  *
  * @packageDocumentation
  */
-import { Worker } from 'node:worker_threads'
 import { DotType, CornerSquareType, CornerDotType, ShapeType, OutputFormat, DyModuleStyle, DyFrameStyle, type QRCodeOptions, type DyCodeOptions, type Encoding, type GenerateResult, type Gradient, type DotsOptions, type CornersSquareOptions, type CornersDotOptions, type ImageOptions, type BackgroundOptions, type ScanDetails, type ScanResult, type ScanDetailedResult } from './types.js'
 import { generateSync, generateSvgSync, generateDySync, generateDySvgSync, scanSync, scanDetailedSync } from './sync.js'
+import { NodeWorkerClient } from './node-worker.js'
+import type { WorkerRequest } from './worker-protocol.js'
 
 export { DotType, CornerSquareType, CornerDotType, ShapeType, OutputFormat, DyModuleStyle, DyFrameStyle }
 export { generateSync, generateSvgSync, generateDySync, generateDySvgSync, scanSync, scanDetailedSync }
 export type { Gradient, DotsOptions, CornersSquareOptions, CornersDotOptions, ImageOptions, BackgroundOptions, QRCodeOptions, DyCodeOptions, Encoding, GenerateResult, ScanPoint, ScanCircle, ScanDetails, ScanResult, ScanDetailedResult } from './types.js'
 
-type WorkerRequest =
-  | {
-    method: 'generate'
-    options: QRCodeOptions
-    format: OutputFormat
-    encoding?: Encoding
-  }
-  | {
-    method: 'generateSvg'
-    options: QRCodeOptions
-  }
-  | {
-    method: 'generateDy'
-    options: DyCodeOptions
-    format: OutputFormat
-    encoding?: Encoding
-  }
-  | {
-    method: 'generateDySvg'
-    options: DyCodeOptions
-  }
-  | {
-    method: 'scan'
-    imageData: Uint8Array
-  }
-  | {
-    method: 'scanDetailed'
-    imageData: Uint8Array
-  }
+const nodeWorker = new NodeWorkerClient()
 
-interface WorkerResponse<T> {
-  ok: boolean
-  value?: T
-  error?: {
-    message: string
-    name?: string
-    stack?: string
-  }
+const runInWorker = <T> (request: WorkerRequest): Promise<T> => {
+  return nodeWorker.run<T>(request)
 }
-
-const restoreWorkerError = (error: NonNullable<WorkerResponse<unknown>['error']>): Error => {
-  const restored = new Error(error.message)
-  if (error.name) restored.name = error.name
-  if (error.stack) restored.stack = error.stack
-  return restored
-}
-
-const runInWorker = async <T> (request: WorkerRequest): Promise<T> => {
-  return await new Promise<T>((resolve, reject) => {
-    const worker = new Worker(new URL('./worker.js', import.meta.url))
-    let settled = false
-
-    worker.once('message', (response: WorkerResponse<T>) => {
-      settled = true
-      void worker.terminate()
-
-      if (response.ok) {
-        resolve(response.value as T)
-      } else if (response.error) {
-        reject(restoreWorkerError(response.error))
-      } else {
-        reject(new Error('QR code worker failed without an error message'))
-      }
-    })
-
-    worker.once('error', (error: Error) => {
-      if (settled) return
-      settled = true
-      reject(error)
-    })
-
-    worker.once('exit', (code: number) => {
-      if (settled || code === 0) return
-      settled = true
-      reject(new Error(`QR code worker stopped with exit code ${code}`))
-    })
-
-    worker.postMessage(request)
-  })
-}
-
 /**
  * 异步生成 QR 码。
  *

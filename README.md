@@ -109,6 +109,8 @@ const results = await scan(png) // 始终是字符串数组；按阅读顺序排
 
 同步版本是 `generateSync`、`generateDySync`、`scanSync`。所有扫描 API 始终返回数组：未命中为空数组，命中结果按从上到下、每行从左到右排列。浏览器用 `@ikenxuan/qrcode/browser`，异步扫描返回相同契约，计算放在 Web Worker 里跑。
 
+扫码先用 RXing 定位 QR 候选，再逐个解码；低对比度和反色会走有限的增强重试，多码仍按位置排序并保留重复内容。Node 异步 API 复用 worker，避免每次扫描都重新启动线程；浏览器端继续使用 Web Worker。
+
 ## 文档
 
 完整文档在 https://ikenxuan.github.io/qrcode/ ，包含所有选项、类型定义和在线调试台。调试台里的参数改了会实时重绘，也能直接复制对应的 Node、React、Vue 代码。
