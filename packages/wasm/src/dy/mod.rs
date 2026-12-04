@@ -15,8 +15,16 @@ mod gf256;
 mod layout;
 mod render;
 
-pub use decoder::{decode_gray_all_detailed_excluding, DyDecode};
+#[cfg(test)]
+pub(crate) use decoder::{dy_decode_passes, reset_dy_decode_passes};
+#[cfg(test)]
+pub(crate) use decoder::{dy_search_work, reset_dy_search_work};
+#[cfg(test)]
+pub(crate) use detect::{component_pixels_visited, reset_component_pixels_visited};
+
 #[cfg(test)]
 pub use decoder::decode_gray_detailed;
+pub(crate) use decoder::exclusion_leaves_only_narrow_borders;
+pub use decoder::{decode_gray_all_detailed_excluding, DyDecode};
 pub use encoder::{encode_text, EncodeOptions};
 pub use render::{render_raster, render_svg, RenderOptions};

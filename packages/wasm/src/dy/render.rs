@@ -216,7 +216,15 @@ fn validate(options: &RenderOptions) -> Result<(), String> {
     }
     if !matches!(
         options.frame_style.as_str(),
-        "arcs" | "ring" | "dashes" | "dots" | "ticks" | "double" | "segments" | "spark" | "orbit"
+        "arcs"
+            | "ring"
+            | "dashes"
+            | "dots"
+            | "ticks"
+            | "double"
+            | "segments"
+            | "spark"
+            | "orbit"
             | "gear"
     ) {
         return Err(
@@ -521,18 +529,11 @@ fn rasterize(encoded: &EncodedCode, options: &RenderOptions) -> Result<(Vec<u8>,
         let center = size as f64 / 2.0;
         let left = (center - diameter as f64 / 2.0).round() as i32;
         let top = (center - diameter as f64 / 2.0).round() as i32;
-        composite_over(
-            pixmap.data_mut(),
-            size,
-            size,
-            &image,
-            diameter,
-            left,
-            top,
-        );
+        composite_over(pixmap.data_mut(), size, size, &image, diameter, left, top);
     }
 
-    if let (Some((bx, by)), Some(badge_image)) = (built.badge_center, options.badge_image.as_ref()) {
+    if let (Some((bx, by)), Some(badge_image)) = (built.badge_center, options.badge_image.as_ref())
+    {
         let badge_size = ((options.badge_radius * 2.0 * scale).round() as u32).max(1);
         let badge = circular_image(badge_image, badge_size)?;
         let left = (bx - badge_size as f64 / 2.0).round() as i32;
@@ -545,8 +546,8 @@ fn rasterize(encoded: &EncodedCode, options: &RenderOptions) -> Result<(Vec<u8>,
 
 /// 把图片转成 PNG data URI，用于 SVG 内嵌。
 fn badge_data_uri(image: &[u8]) -> Result<String, String> {
-    let decoded = image::load_from_memory(image)
-        .map_err(|error| format!("badgeImage 无法读取：{error}"))?;
+    let decoded =
+        image::load_from_memory(image).map_err(|error| format!("badgeImage 无法读取：{error}"))?;
     let mut png = Vec::new();
     decoded
         .write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png)
@@ -590,14 +591,7 @@ fn svg_number(value: f64) -> String {
 }
 
 /// 绘制外圈装饰。
-fn draw_frame(
-    svg: &mut String,
-    options: &RenderOptions,
-    dark: &str,
-    cx: f64,
-    cy: f64,
-    scale: f64,
-) {
+fn draw_frame(svg: &mut String, options: &RenderOptions, dark: &str, cx: f64, cy: f64, scale: f64) {
     let width = options.frame_width.clamp(FRAME_MIN_WIDTH, FRAME_MAX_WIDTH);
     let outer = FRAME_OUTER_RADIUS;
     let inner = outer - width;
@@ -1257,7 +1251,10 @@ mod tests {
     fn svg_contains_background_and_embedded_badge() {
         let encoded = encode_text("hello", EncodeOptions::default()).expect("encodable");
         let svg = render_svg(&encoded, &RenderOptions::default()).expect("svg");
-        assert!(svg.contains("<rect"), "default SVG should paint a background");
+        assert!(
+            svg.contains("<rect"),
+            "default SVG should paint a background"
+        );
 
         let transparent = render_svg(
             &encoded,
@@ -1429,14 +1426,9 @@ mod tests {
         let code = image::load_from_memory(code_png)
             .expect("valid png")
             .to_rgba8();
-        let scaled = image::imageops::resize(
-            &code,
-            side,
-            side,
-            image::imageops::FilterType::Lanczos3,
-        );
-        let mut page =
-            image::RgbaImage::from_pixel(2300, 1392, image::Rgba([247, 244, 234, 255]));
+        let scaled =
+            image::imageops::resize(&code, side, side, image::imageops::FilterType::Lanczos3);
+        let mut page = image::RgbaImage::from_pixel(2300, 1392, image::Rgba([247, 244, 234, 255]));
         for index in 0..17u32 {
             let x = 492;
             let y = 310 + index * 44;
@@ -1502,7 +1494,10 @@ mod tests {
             "five-ring disk should use the smaller radius"
         );
         assert!(
-            svg.contains(&format!("r=\"{}\" fill=\"none\" stroke=\"#ffffff\"", svg_number((DISK_RADIUS_5 + 0.5) * DEFAULT_SCALE))),
+            svg.contains(&format!(
+                "r=\"{}\" fill=\"none\" stroke=\"#ffffff\"",
+                svg_number((DISK_RADIUS_5 + 0.5) * DEFAULT_SCALE)
+            )),
             "five-ring disk should be separated from the innermost ring"
         );
     }

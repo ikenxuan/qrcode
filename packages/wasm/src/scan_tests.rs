@@ -5,8 +5,10 @@ use crate::{
     build_qr,
     dy::{encode_text, render_raster, EncodeOptions, RenderOptions},
     render_svg_raster,
+    scan::reset_scan_work,
     scan::scan_qr_all,
     scan::scan_qr_all_detailed,
+    scan::scan_work,
     QRCodeOpts,
 };
 
@@ -208,6 +210,33 @@ fn detects_mixed_qr_and_douyin_codes_in_reading_order() {
 }
 
 #[test]
+fn retains_small_douyin_code_outside_qr_exclusion() {
+    let mut canvas = RgbaImage::from_pixel(600, 420, Rgba([255, 255, 255, 255]));
+    let qr = qr_image("nearby-qr", 360);
+    let douyin = dy_image("nearby-small-douyin", 72);
+    imageops::overlay(&mut canvas, &qr, 8, 30);
+    imageops::overlay(&mut canvas, &douyin, 500, 174);
+    let png = encode_png(&canvas);
+    crate::dy::reset_dy_search_work();
+
+    if let Some(path) = std::env::var_os("QRCODE_MIXED_SMALL_FIXTURE_OUTPUT") {
+        let path = Path::new(&path);
+        std::fs::create_dir_all(path.parent().expect("fixture has a parent"))
+            .expect("fixture directory is created");
+        std::fs::write(path, &png).expect("mixed-size fixture PNG is written");
+    }
+
+    assert_eq!(scan_qr_all(&png), ["nearby-qr", "nearby-small-douyin"]);
+    let work = crate::dy::dy_search_work();
+    assert!(work.locator_candidates > 0);
+    assert!(work.scale_samples > 0);
+    assert!(
+        work.scale_samples <= 300,
+        "small-code scan work regressed above the pre-refinement baseline: {work:?}"
+    );
+}
+
+#[test]
 fn detects_multiple_custom_center_douyin_codes_using_global_finders() {
     let mut canvas = RgbaImage::from_pixel(1040, 360, Rgba([255, 255, 255, 255]));
     let expected = [
@@ -325,4 +354,125 @@ fn keeps_neighboring_qrs_as_distinct_codes() {
         scan_qr_all(&encode_png(&canvas)),
         ["neighbor-left", "neighbor-right"]
     );
+}
+
+#[test]
+fn single_qr_does_not_fall_through_full_image_strategy_ladder() {
+    let qr = qr_image("single-fast-path", 360);
+    reset_scan_work();
+
+    assert_eq!(scan_qr_all(&encode_png(&qr)), ["single-fast-path"]);
+
+    let work = scan_work();
+    assert_eq!(
+        work.candidate_passes, 1,
+        "full-frame QR should stop redundant preprocessing passes: {work:?}"
+    );
+    assert!(
+        work.decode_passes <= 4,
+        "single QR used {} decode passes: {work:?}",
+        work.decode_passes
+    );
+    assert_eq!(
+        work.region_passes, 0,
+        "single QR must not scan regions: {work:?}"
+    );
+}
+
+#[test]
+fn confirmed_qr_exclusion_avoids_douyin_component_flood_fill() {
+    let qr = qr_image("single-fast-path", 360);
+    crate::dy::reset_component_pixels_visited();
+    crate::dy::reset_dy_decode_passes();
+
+    assert_eq!(scan_qr_all(&encode_png(&qr)), ["single-fast-path"]);
+
+    let visited = crate::dy::component_pixels_visited();
+    assert!(
+        visited < 1_000_000,
+        "QR pixels still caused excessive Douyin component flood-fill work: {visited}"
+    );
+    assert_eq!(
+        crate::dy::dy_decode_passes(),
+        1,
+        "QR exclusion should avoid redundant upscaled full-image Douyin searches"
+    );
+}
+
+#[test]
+fn large_blank_image_does_not_scan_regions() {
+    let blank = RgbaImage::from_pixel(1920, 1080, Rgba([255, 255, 255, 255]));
+    reset_scan_work();
+
+    assert!(scan_qr_all(&encode_png(&blank)).is_empty());
+
+    let work = scan_work();
+    assert!(
+        work.decode_passes <= 4,
+        "blank image used {} decode passes: {work:?}",
+        work.decode_passes
+    );
+    assert_eq!(
+        work.region_passes, 0,
+        "blank image must not scan regions: {work:?}"
+    );
+    assert_eq!(
+        work.candidate_passes, 0,
+        "uniform blank image should bypass QR candidate detection: {work:?}"
+    );
+}
+#[test]
+fn finds_inverted_qr() {
+    let mut qr = qr_image("inverted-fast-path", 300);
+    for pixel in qr.pixels_mut() {
+        pixel.0[0] = 255 - pixel.0[0];
+        pixel.0[1] = 255 - pixel.0[1];
+        pixel.0[2] = 255 - pixel.0[2];
+    }
+
+    assert_eq!(scan_qr_all(&encode_png(&qr)), ["inverted-fast-path"]);
+}
+
+#[test]
+fn finds_styled_qr_with_gradient_and_rounded_modules() {
+    let qr = build_qr(QRCodeOpts {
+        data: "styled-fast-path".to_owned(),
+        size: Some(360),
+        margin: Some(8),
+        shape: None,
+        dots_options: Some(crate::DotsOpts {
+            dot_type: "extra-rounded".to_owned(),
+            color: None,
+            gradient: Some(crate::GradientOpts {
+                color_from: "#23395d".to_owned(),
+                color_to: "#7a2048".to_owned(),
+            }),
+        }),
+        corners_square_options: Some(crate::CornersSquareOpts {
+            corner_type: "extra-rounded".to_owned(),
+            color: Some("#23395d".to_owned()),
+            gradient: None,
+        }),
+        corners_dot_options: Some(crate::CornersDotOpts {
+            corner_type: "dot".to_owned(),
+            color: Some("#7a2048".to_owned()),
+            gradient: None,
+        }),
+        background_options: Some(crate::BackgroundOpts {
+            color: None,
+            transparent: Some(true),
+            gradient: None,
+            round: None,
+        }),
+        image: None,
+        image_options: None,
+    })
+    .expect("styled QR options");
+    let svg = qr.render_svg().expect("styled QR renders");
+    let png = render_svg_raster(&svg, "png").expect("styled QR rasterizes");
+    let image = image::load_from_memory(&png)
+        .expect("styled QR decodes")
+        .to_rgba8();
+
+    assert_eq!(scan_qr_all(&encode_png(&image)), ["styled-fast-path"]);
 }

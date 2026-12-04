@@ -15,8 +15,8 @@
 use super::gf256::rs_encode;
 use super::layout::{
     descriptor_data, descriptor_total, format_version, layout_for_format, mask_predicate,
-    rs_layouts, scrambled_positions, CW18, FIELD18_FALLBACK_XOR, FORMAT_CODEWORDS, FORMAT_XOR,
-    RING_MODULES, RSDescriptor,
+    rs_layouts, scrambled_positions, RSDescriptor, CW18, FIELD18_FALLBACK_XOR, FORMAT_CODEWORDS,
+    FORMAT_XOR, RING_MODULES,
 };
 
 /// 官方样本中固定为暗色的结构模块（不参与数据）。
@@ -256,11 +256,8 @@ fn build_rings(
     }
 
     let mut index = 0usize;
-    for (ring, position) in scrambled_positions(
-        mask_id,
-        layout.ring_count,
-        layout.modules_per_ring,
-    ) {
+    for (ring, position) in scrambled_positions(mask_id, layout.ring_count, layout.modules_per_ring)
+    {
         // 用去掉格式/参数字段后的掩码判断，而不是已经写入字段位的 rings。
         if layout.masks[ring][position] == 0 {
             continue;
@@ -385,11 +382,11 @@ mod tests {
             )
             .expect("encodable");
             assert_eq!(encoded.format_code, format_code);
-            assert_eq!(encoded.ring_count(), crate::dy::layout::format_rings(format_code).unwrap());
             assert_eq!(
-                decode_format(&encoded.rings[0]),
-                Some((format_code, 0))
+                encoded.ring_count(),
+                crate::dy::layout::format_rings(format_code).unwrap()
             );
+            assert_eq!(decode_format(&encoded.rings[0]), Some((format_code, 0)));
         }
     }
 
@@ -449,10 +446,11 @@ mod tests {
         )
         .expect("encodable");
         let layout = layout_for_format(6).expect("layout");
-        let index = scrambled_positions(encoded.mask_id, layout.ring_count, layout.modules_per_ring)
-            .into_iter()
-            .filter(|&(ring, position)| layout.masks[ring][position] != 0)
-            .count();
+        let index =
+            scrambled_positions(encoded.mask_id, layout.ring_count, layout.modules_per_ring)
+                .into_iter()
+                .filter(|&(ring, position)| layout.masks[ring][position] != 0)
+                .count();
         assert_eq!(index, 543);
     }
 

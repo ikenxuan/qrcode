@@ -7,14 +7,41 @@
 //!   分别位于 45/135/225 度方向。三个标记的外心即码心，
 //!   它们到码心的平均距离用于计算尺度。
 
+#[cfg(test)]
+use std::cell::Cell;
 use std::cmp::Ordering;
 use std::collections::VecDeque;
+use std::sync::OnceLock;
+
+#[cfg(test)]
+thread_local! {
+    static COMPONENT_PIXELS_VISITED: Cell<usize> = const { Cell::new(0) };
+    static RING_ANGLE_CALCULATIONS: Cell<usize> = const { Cell::new(0) };
+}
+
+#[cfg(test)]
+pub(crate) fn reset_component_pixels_visited() {
+    COMPONENT_PIXELS_VISITED.with(|visited| visited.set(0));
+}
+
+#[cfg(test)]
+pub(crate) fn component_pixels_visited() -> usize {
+    COMPONENT_PIXELS_VISITED.with(Cell::get)
+}
+
+#[cfg(test)]
+fn reset_ring_angle_calculations() {
+    RING_ANGLE_CALCULATIONS.with(|count| count.set(0));
+}
+
+#[cfg(test)]
+fn ring_angle_calculations() -> usize {
+    RING_ANGLE_CALCULATIONS.with(Cell::get)
+}
 
 use image::GrayImage;
 
-use super::layout::{
-    DISK_RADIUS, DISK_RADIUS_5, MAX_RINGS, RING_MODULES, RING_RADII_5,
-};
+use super::layout::{DISK_RADIUS, DISK_RADIUS_5, MAX_RINGS, RING_MODULES, RING_RADII_5};
 
 /// 码心到定位圆环中心的距离（设计单位）。
 pub const FINDER_DISTANCE: f64 = 100.0;
@@ -58,6 +85,8 @@ fn connected_components(binary: &[u8], width: usize, height: usize) -> Vec<Compo
     let mut stats = vec![ComponentStats::default()];
     let mut queue: VecDeque<u32> = VecDeque::new();
     let mut label = 0i32;
+    #[cfg(test)]
+    let mut visited_pixels = 0usize;
 
     for start in 0..binary.len() {
         if binary[start] == 0 || labels[start] != 0 {
@@ -80,6 +109,10 @@ fn connected_components(binary: &[u8], width: usize, height: usize) -> Vec<Compo
             let index = index as usize;
             let x = (index % width) as i64;
             let y = (index / width) as i64;
+            #[cfg(test)]
+            {
+                visited_pixels += 1;
+            }
             area += 1;
             sum_x += x as i128;
             sum_y += y as i128;
@@ -121,6 +154,8 @@ fn connected_components(binary: &[u8], width: usize, height: usize) -> Vec<Compo
         });
     }
 
+    #[cfg(test)]
+    COMPONENT_PIXELS_VISITED.with(|total| total.set(total.get() + visited_pixels));
     stats
 }
 
@@ -134,11 +169,10 @@ fn threshold_mask(gray: &GrayImage, predicate: impl Fn(u8) -> bool) -> Vec<u8> {
 
 /// 返回不接触图片边界、面积最大的连通域；没有时返回 `None`。
 fn largest_non_border_component(
-    binary: &[u8],
+    stats: &[ComponentStats],
     width: usize,
     height: usize,
 ) -> Option<ComponentStats> {
-    let stats = connected_components(binary, width, height);
     let mut best: Option<ComponentStats> = None;
     for stat in stats.iter().skip(1) {
         if stat.x <= 1
@@ -156,12 +190,12 @@ fn largest_non_border_component(
 }
 
 /// 收集图中所有近似圆形的名片码白色圆盘，按圆度排序。
-fn bright_disk_candidates(gray: &GrayImage) -> Vec<ComponentStats> {
+fn bright_disk_candidates(
+    stats: &[ComponentStats],
+    width: u32,
+    height: u32,
+) -> Vec<ComponentStats> {
     const MIN_SIDE: i64 = 16;
-
-    let (width, height) = gray.dimensions();
-    let bright = threshold_mask(gray, |value| value > 200);
-    let stats = connected_components(&bright, width as usize, height as usize);
     let mut scored = Vec::new();
 
     for stat in stats.iter().skip(1) {
@@ -190,7 +224,6 @@ fn bright_disk_candidates(gray: &GrayImage) -> Vec<ComponentStats> {
     scored.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(Ordering::Equal));
     scored.into_iter().map(|(_, stat)| stat).collect()
 }
-
 
 /// 求三个点的外心；三点共线时返回 `None`。
 pub fn circumcenter(points: &[(f64, f64); 3]) -> Option<(f64, f64)> {
@@ -226,15 +259,12 @@ pub struct FinderResult {
 }
 
 /// 找到名片码的三个圆形定位标记，返回外心与平均距离。
-pub fn find_finders(
-    gray: &GrayImage,
+fn find_finders_from_stats(
+    stats: &[ComponentStats],
     center: (f64, f64),
     radius: f64,
 ) -> Option<FinderResult> {
-    let (width, height) = gray.dimensions();
     let (cx, cy) = center;
-    let dark = threshold_mask(gray, |value| value < 128);
-    let stats = connected_components(&dark, width as usize, height as usize);
     let mut candidates: Vec<FinderCandidate> = Vec::new();
 
     for stat in stats.iter().skip(1) {
@@ -294,7 +324,11 @@ pub fn find_finders(
                 if max_distance / min_distance > 1.05 {
                     continue;
                 }
-                let points = [(trio[0].x, trio[0].y), (trio[1].x, trio[1].y), (trio[2].x, trio[2].y)];
+                let points = [
+                    (trio[0].x, trio[0].y),
+                    (trio[1].x, trio[1].y),
+                    (trio[2].x, trio[2].y),
+                ];
                 let Some(cc) = circumcenter(&points) else {
                     continue;
                 };
@@ -339,11 +373,20 @@ pub fn find_finders(
 ///
 /// 每轮选取评分最高的有效三点组合并移除其定位点，再继续查找不重叠的
 /// 组合。这样多个中心被替换的名片码不会共享一个全局最佳组合。
+#[cfg(test)]
 pub fn find_finders_global(gray: &GrayImage) -> Vec<FinderResult> {
     let (width, height) = gray.dimensions();
-    let min_side = width.min(height) as f64;
     let dark = threshold_mask(gray, |value| value < 128);
     let stats = connected_components(&dark, width as usize, height as usize);
+    find_finders_global_from_stats(width, height, &stats)
+}
+
+fn find_finders_global_from_stats(
+    width: u32,
+    height: u32,
+    stats: &[ComponentStats],
+) -> Vec<FinderResult> {
+    let min_side = width.min(height) as f64;
     let mut candidates: Vec<FinderCandidate> = Vec::new();
 
     for stat in stats.iter().skip(1) {
@@ -500,12 +543,8 @@ pub fn scale_grid(base: f64, steps: usize, span: f64) -> Vec<f64> {
         .collect()
 }
 /// 收集图中所有近似实心圆形的暗色连通域，按圆度排序。
-fn dark_disk_candidates(gray: &GrayImage) -> Vec<ComponentStats> {
+fn dark_disk_candidates(stats: &[ComponentStats], width: u32, height: u32) -> Vec<ComponentStats> {
     const MIN_SIDE: i64 = 16;
-
-    let (width, height) = gray.dimensions();
-    let dark = threshold_mask(gray, |value| value < 128);
-    let stats = connected_components(&dark, width as usize, height as usize);
     let mut scored: Vec<(f64, ComponentStats)> = Vec::new();
 
     for stat in stats.iter().skip(1) {
@@ -540,8 +579,12 @@ pub fn locator_candidates(gray: &GrayImage) -> Vec<Locator> {
     let (width, height) = gray.dimensions();
     let mut locators = Vec::new();
 
+    // 这些候选策略共享相同的二值化和连通域统计。每种阈值只做一次
+    // flood-fill，再把结果复用于中心圆盘、定位图案和全局定位器筛选。
     let dark = threshold_mask(gray, |value| value < 128);
-    let largest = largest_non_border_component(&dark, width as usize, height as usize);
+    let dark_stats = connected_components(&dark, width as usize, height as usize);
+    drop(dark);
+    let largest = largest_non_border_component(&dark_stats, width as usize, height as usize);
     if let Some(found) = largest {
         let radius = (found.width + found.height) as f64 / 4.0;
         locators.push(Locator {
@@ -553,7 +596,8 @@ pub fn locator_candidates(gray: &GrayImage) -> Vec<Locator> {
         });
     }
 
-    for disk in dark_disk_candidates(gray) {
+    let dark_disks = dark_disk_candidates(&dark_stats, width, height);
+    for disk in dark_disks {
         if largest.is_some_and(|found| {
             (found.cx - disk.cx).hypot(found.cy - disk.cy) < 2.0
                 && (found.width - disk.width).abs() <= 2
@@ -571,10 +615,14 @@ pub fn locator_candidates(gray: &GrayImage) -> Vec<Locator> {
         });
     }
 
-    for disk in bright_disk_candidates(gray) {
+    let bright = threshold_mask(gray, |value| value > 200);
+    let bright_stats = connected_components(&bright, width as usize, height as usize);
+    drop(bright);
+    let bright_disks = bright_disk_candidates(&bright_stats, width, height);
+    for disk in bright_disks {
         let center = (disk.cx, disk.cy);
         let radius = (disk.width + disk.height) as f64 / 4.0;
-        if let Some(finders) = find_finders(gray, center, radius) {
+        if let Some(finders) = find_finders_from_stats(&dark_stats, center, radius) {
             locators.push(Locator {
                 center: finders.center,
                 scale_base: finders.distance / FINDER_DISTANCE,
@@ -592,7 +640,8 @@ pub fn locator_candidates(gray: &GrayImage) -> Vec<Locator> {
         });
     }
 
-    for finders in find_finders_global(gray) {
+    let global_finders = find_finders_global_from_stats(width, height, &dark_stats);
+    for finders in global_finders {
         let scale_base = finders.distance / FINDER_DISTANCE;
         let duplicate = locators.iter().any(|locator| {
             (locator.center.0 - finders.center.0).hypot(locator.center.1 - finders.center.1) < 2.0
@@ -636,10 +685,20 @@ fn sample_bilinear(gray: &GrayImage, x: f64, y: f64) -> f64 {
     let v10 = border_pixel(x0 + 1, y0);
     let v01 = border_pixel(x0, y0 + 1);
     let v11 = border_pixel(x0 + 1, y0 + 1);
-    v00 * (1.0 - fx) * (1.0 - fy)
-        + v10 * fx * (1.0 - fy)
-        + v01 * (1.0 - fx) * fy
-        + v11 * fx * fy
+    v00 * (1.0 - fx) * (1.0 - fy) + v10 * fx * (1.0 - fy) + v01 * (1.0 - fx) * fy + v11 * fx * fy
+}
+
+/// 预计算每个圆周模块的单位方向，避免每个径向采样重复计算 sin/cos。
+fn ring_directions() -> &'static [(f64, f64); RING_MODULES] {
+    static DIRECTIONS: OnceLock<[(f64, f64); RING_MODULES]> = OnceLock::new();
+    DIRECTIONS.get_or_init(|| {
+        std::array::from_fn(|k| {
+            #[cfg(test)]
+            RING_ANGLE_CALCULATIONS.with(|count| count.set(count.get() + 1));
+            let angle = ((k as f64 + 0.5) * 360.0 / RING_MODULES as f64).to_radians();
+            (angle.cos(), angle.sin())
+        })
+    })
 }
 
 /// 在一条环上采样 `n` 个模块中心，返回各模块的平均灰度。
@@ -651,11 +710,11 @@ fn sample_ring_averages(
     cx: f64,
     cy: f64,
     radius: f64,
-    n: usize,
     radial_span: f64,
     radial_samples: usize,
-) -> Vec<f64> {
-    let mut sums = vec![0.0f64; n];
+) -> [f64; RING_MODULES] {
+    let directions = ring_directions();
+    let mut sums = [0.0f64; RING_MODULES];
     for s in 0..radial_samples {
         let r = if radial_samples == 1 {
             radius
@@ -663,15 +722,15 @@ fn sample_ring_averages(
             radius - radial_span + (2.0 * radial_span * s as f64) / (radial_samples - 1) as f64
         };
         for (k, sum) in sums.iter_mut().enumerate() {
-            let angle = ((k as f64 + 0.5) * 360.0 / n as f64).to_radians();
-            let x = cx + r * angle.cos();
-            let y = cy + r * angle.sin();
+            let (cosine, sine) = directions[k];
+            let x = cx + r * cosine;
+            let y = cy + r * sine;
             *sum += sample_bilinear(gray, x, y);
         }
     }
 
     let count = radial_samples as f64;
-    sums.iter().map(|&sum| sum / count).collect()
+    std::array::from_fn(|index| sums[index] / count)
 }
 
 /// 按当前尺度采样数据环。
@@ -689,8 +748,7 @@ pub fn sample_rings(
 ) -> [[u8; RING_MODULES]; MAX_RINGS] {
     let mut averages = [[0f64; RING_MODULES]; MAX_RINGS];
     for (ring, &ring_radius) in averages.iter_mut().zip(RING_RADII_5.iter()) {
-        let sampled = sample_ring_averages(gray, cx, cy, ring_radius * scale, RING_MODULES, 1.8, 7);
-        ring.copy_from_slice(&sampled);
+        *ring = sample_ring_averages(gray, cx, cy, ring_radius * scale, 1.8, 7);
     }
 
     let threshold = otsu_threshold(&averages);
@@ -716,10 +774,25 @@ fn otsu_threshold(values: &[[f64; RING_MODULES]; MAX_RINGS]) -> f64 {
     }
 
     // 先看 10% / 90% 分位：几乎全暗或全亮时没有可分割的两类。
-    let mut sorted: Vec<f64> = values.iter().flatten().copied().collect();
-    sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(Ordering::Equal));
-    let low = sorted[sorted.len() / 10];
-    let high = sorted[sorted.len() * 9 / 10];
+    let mut ordered = [0.0f64; MAX_RINGS * RING_MODULES];
+    for (slot, value) in ordered.iter_mut().zip(values.iter().flatten()) {
+        *slot = *value;
+    }
+    let low_index = ordered.len() / 10;
+    let high_index = ordered.len() * 9 / 10;
+    let low = {
+        let (_, value, _) = ordered.select_nth_unstable_by(low_index, |a, b| {
+            a.partial_cmp(b).unwrap_or(Ordering::Equal)
+        });
+        *value
+    };
+    let high = {
+        let (_, value, _) = ordered[low_index + 1..]
+            .select_nth_unstable_by(high_index - low_index - 1, |a, b| {
+                a.partial_cmp(b).unwrap_or(Ordering::Equal)
+            });
+        *value
+    };
     if high - low < 24.0 {
         return 128.0;
     }
@@ -745,8 +818,7 @@ fn otsu_threshold(values: &[[f64; RING_MODULES]; MAX_RINGS]) -> f64 {
         sum_dark += level as f64 * count as f64;
         let mean_dark = sum_dark / weight_dark as f64;
         let mean_light = (sum_all - sum_dark) / weight_light as f64;
-        let variance =
-            weight_dark as f64 * weight_light as f64 * (mean_dark - mean_light).powi(2);
+        let variance = weight_dark as f64 * weight_light as f64 * (mean_dark - mean_light).powi(2);
         if variance > best_variance {
             best_variance = variance;
             threshold = level as f64 + 0.5;
@@ -755,7 +827,6 @@ fn otsu_threshold(values: &[[f64; RING_MODULES]; MAX_RINGS]) -> f64 {
     threshold
 }
 
-
 #[cfg(test)]
 mod tests {
     use image::{imageops, DynamicImage, GrayImage, Luma, Rgba, RgbaImage};
@@ -763,6 +834,160 @@ mod tests {
     use super::{find_finders_global, locator_candidates};
     use crate::scan_tests::dy_image_with_gray_center;
 
+    fn reference_otsu_threshold(values: &[[f64; super::RING_MODULES]; super::MAX_RINGS]) -> f64 {
+        let mut histogram = [0u32; 256];
+        let mut total = 0u32;
+        for value in values.iter().flatten() {
+            histogram[value.round().clamp(0.0, 255.0) as usize] += 1;
+            total += 1;
+        }
+        if total == 0 {
+            return 128.0;
+        }
+        let mut sorted: Vec<f64> = values.iter().flatten().copied().collect();
+        sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(super::Ordering::Equal));
+        if sorted[sorted.len() * 9 / 10] - sorted[sorted.len() / 10] < 24.0 {
+            return 128.0;
+        }
+        let sum_all: f64 = histogram
+            .iter()
+            .enumerate()
+            .map(|(level, &count)| level as f64 * count as f64)
+            .sum();
+        let mut weight_dark = 0u32;
+        let mut sum_dark = 0.0f64;
+        let mut best_variance = -1.0f64;
+        let mut threshold = 128.0f64;
+        for (level, &count) in histogram.iter().enumerate() {
+            weight_dark += count;
+            if weight_dark == 0 {
+                continue;
+            }
+            let weight_light = total - weight_dark;
+            if weight_light == 0 {
+                break;
+            }
+            sum_dark += level as f64 * count as f64;
+            let mean_dark = sum_dark / weight_dark as f64;
+            let mean_light = (sum_all - sum_dark) / weight_light as f64;
+            let variance =
+                weight_dark as f64 * weight_light as f64 * (mean_dark - mean_light).powi(2);
+            if variance > best_variance {
+                best_variance = variance;
+                threshold = level as f64 + 0.5;
+            }
+        }
+        threshold
+    }
+
+    fn reference_sample_rings(
+        gray: &GrayImage,
+        cx: f64,
+        cy: f64,
+        scale: f64,
+    ) -> [[u8; super::RING_MODULES]; super::MAX_RINGS] {
+        let directions = super::ring_directions();
+        let mut averages = [[0.0f64; super::RING_MODULES]; super::MAX_RINGS];
+        for (ring, &radius) in averages.iter_mut().zip(super::RING_RADII_5.iter()) {
+            let mut sums = [0.0f64; super::RING_MODULES];
+            for sample in 0..7 {
+                let radial = radius * scale - 1.8 + (3.6 * sample as f64) / 6.0;
+                for (module, sum) in sums.iter_mut().enumerate() {
+                    let (cosine, sine) = directions[module];
+                    *sum += super::sample_bilinear(gray, cx + radial * cosine, cy + radial * sine);
+                }
+            }
+            let samples: Vec<f64> = sums.iter().map(|sum| sum / 7.0).collect();
+            ring.copy_from_slice(&samples);
+        }
+        let threshold = reference_otsu_threshold(&averages);
+        let mut rings = [[0u8; super::RING_MODULES]; super::MAX_RINGS];
+        for (ring, values) in rings.iter_mut().zip(averages.iter()) {
+            for (module, &value) in ring.iter_mut().zip(values.iter()) {
+                *module = u8::from(value < threshold);
+            }
+        }
+        rings
+    }
+
+    #[test]
+    fn partial_selection_matches_sorted_otsu_for_low_contrast_and_noise() {
+        let mut seed = 0x582d7a19u32;
+        for spread in [0.0, 23.999, 24.0, 24.001, 255.0] {
+            for sample in 0..64 {
+                let mut values = [[0.0f64; super::RING_MODULES]; super::MAX_RINGS];
+                for value in values.iter_mut().flatten() {
+                    seed ^= seed << 13;
+                    seed ^= seed >> 17;
+                    seed ^= seed << 5;
+                    *value = if sample % 2 == 0 {
+                        128.0 - spread / 2.0 + spread * (seed as f64 / u32::MAX as f64)
+                    } else {
+                        128.0 - spread / 2.0 + spread * (seed & 1) as f64
+                    };
+                }
+                assert_eq!(
+                    super::otsu_threshold(&values),
+                    reference_otsu_threshold(&values),
+                    "spread={spread}, sample={sample}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn ring_sampling_matches_original_thresholded_modules() {
+        let gray = GrayImage::from_fn(480, 360, |x, y| {
+            let value = ((x * 17 + y * 29 + ((x / 11 + y / 7) % 2) * 83) % 256) as u8;
+            Luma([value])
+        });
+
+        for (cx, cy, scale) in [
+            (240.0, 180.0, 0.35),
+            (210.25, 164.75, 0.9),
+            (12.0, 16.0, 1.3),
+        ] {
+            let actual = super::sample_rings(&gray, cx, cy, scale);
+            let expected = reference_sample_rings(&gray, cx, cy, scale);
+            assert_eq!(actual, expected, "cx={cx}, cy={cy}, scale={scale}");
+        }
+    }
+    #[test]
+    fn sample_rings_evaluates_each_module_direction_at_most_once() {
+        let gray = GrayImage::from_pixel(320, 320, Luma([255]));
+        super::reset_ring_angle_calculations();
+
+        let _ = super::sample_rings(&gray, 160.0, 160.0, 0.5);
+
+        let angle_calculations = super::ring_angle_calculations();
+        assert!(
+            angle_calculations <= crate::dy::layout::RING_MODULES,
+            "ring sampler recalculated {angle_calculations} module angles"
+        );
+    }
+
+    #[test]
+    fn locator_candidates_reuses_connected_components_for_each_threshold() {
+        let width = 128;
+        let height = 96;
+        let gray = GrayImage::from_fn(width, height, |x, _| {
+            if x < width / 2 {
+                Luma([0])
+            } else {
+                Luma([255])
+            }
+        });
+
+        super::reset_component_pixels_visited();
+        let _ = locator_candidates(&gray);
+        let visited = super::component_pixels_visited();
+        let area = (width * height) as usize;
+
+        assert!(
+            visited < area * 3 / 2,
+            "candidate search revisited thresholded pixels: {visited} visits for {area} pixels"
+        );
+    }
     #[test]
     fn finds_each_global_finder_group_for_multiple_custom_center_codes() {
         let mut canvas = RgbaImage::from_pixel(1040, 360, Rgba([255, 255, 255, 255]));
@@ -775,9 +1000,16 @@ mod tests {
         }
         let gray = DynamicImage::ImageRgba8(canvas).to_luma8();
         let finders = find_finders_global(&gray);
-        let centers = finders.iter().map(|finder| finder.center.0).collect::<Vec<_>>();
+        let centers = finders
+            .iter()
+            .map(|finder| finder.center.0)
+            .collect::<Vec<_>>();
 
-        assert_eq!(finders.len(), 3, "expected one global finder group per code; centers: {centers:?}");
+        assert_eq!(
+            finders.len(),
+            3,
+            "expected one global finder group per code; centers: {centers:?}"
+        );
         for expected_x in [170.0, 520.0, 870.0] {
             assert!(
                 centers.iter().any(|&x| (x - expected_x).abs() <= 2.0),
@@ -807,4 +1039,3 @@ mod tests {
         assert!(centers.iter().any(|&x| (x - 530).abs() <= 1));
     }
 }
-

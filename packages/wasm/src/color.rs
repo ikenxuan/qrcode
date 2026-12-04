@@ -11,13 +11,27 @@ use qr_code_styling::config::Color;
 /// - 命名颜色: `transparent`, `black`, `white` 等
 pub fn parse_color(s: &str) -> Color {
     let s = s.trim();
-    if let Some(c) = parse_rgba(s) { return c; }
-    if let Some(c) = parse_rgb(s) { return c; }
-    if let Some(c) = parse_hsla(s) { return c; }
-    if let Some(c) = parse_hsl(s) { return c; }
-    if let Some(c) = parse_oklab(s) { return c; }
-    if let Some(c) = parse_oklch(s) { return c; }
-    if let Some(c) = parse_named(s) { return c; }
+    if let Some(c) = parse_rgba(s) {
+        return c;
+    }
+    if let Some(c) = parse_rgb(s) {
+        return c;
+    }
+    if let Some(c) = parse_hsla(s) {
+        return c;
+    }
+    if let Some(c) = parse_hsl(s) {
+        return c;
+    }
+    if let Some(c) = parse_oklab(s) {
+        return c;
+    }
+    if let Some(c) = parse_oklch(s) {
+        return c;
+    }
+    if let Some(c) = parse_named(s) {
+        return c;
+    }
     Color::from_hex(s).unwrap_or(Color::rgb(0, 0, 0))
 }
 
@@ -120,7 +134,9 @@ fn parse_oklab(s: &str) -> Option<Color> {
     let inner = s.strip_prefix("oklab(")?.strip_suffix(')')?;
     let (vals, alpha) = split_alpha(inner);
     let parts: Vec<&str> = vals.split_whitespace().collect();
-    if parts.len() != 3 { return None; }
+    if parts.len() != 3 {
+        return None;
+    }
     let l = parse_component_ratio(parts[0])?;
     let a_val = parse_signed_component(parts[1])?;
     let b_val = parse_signed_component(parts[2])?;
@@ -135,7 +151,9 @@ fn parse_oklch(s: &str) -> Option<Color> {
     let inner = s.strip_prefix("oklch(")?.strip_suffix(')')?;
     let (vals, alpha) = split_alpha(inner);
     let parts: Vec<&str> = vals.split_whitespace().collect();
-    if parts.len() != 3 { return None; }
+    if parts.len() != 3 {
+        return None;
+    }
     let l = parse_component_ratio(parts[0])?;
     let c = parse_positive_component(parts[1])?;
     let h = parts[2].trim_end_matches("deg").parse::<f64>().ok()?;
@@ -196,11 +214,7 @@ fn oklab_to_srgb(l: f64, a: f64, b: f64) -> (u8, u8, u8) {
     let g = -1.2684380046 * l3 + 2.6097574011 * m3 - 0.3413193965 * s3;
     let b = -0.0041960863 * l3 - 0.7034186147 * m3 + 1.7076147010 * s3;
 
-    (
-        linear_to_srgb(r),
-        linear_to_srgb(g),
-        linear_to_srgb(b),
-    )
+    (linear_to_srgb(r), linear_to_srgb(g), linear_to_srgb(b))
 }
 
 fn linear_to_srgb(x: f64) -> u8 {
@@ -219,7 +233,11 @@ fn hsl_to_rgb(h: f64, s: f64, l: f64) -> (u8, u8, u8) {
     let (r, g, b) = if s == 0.0 {
         (l, l, l)
     } else {
-        let q = if l < 0.5 { l * (1.0 + s) } else { l + s - l * s };
+        let q = if l < 0.5 {
+            l * (1.0 + s)
+        } else {
+            l + s - l * s
+        };
         let p = 2.0 * l - q;
         (
             hue_to_rgb(p, q, h + 1.0 / 3.0),
@@ -231,11 +249,21 @@ fn hsl_to_rgb(h: f64, s: f64, l: f64) -> (u8, u8, u8) {
 }
 
 fn hue_to_rgb(p: f64, q: f64, mut t: f64) -> f64 {
-    if t < 0.0 { t += 1.0; }
-    if t > 1.0 { t -= 1.0; }
-    if t < 1.0 / 6.0 { return p + (q - p) * 6.0 * t; }
-    if t < 1.0 / 2.0 { return q; }
-    if t < 2.0 / 3.0 { return p + (q - p) * (2.0 / 3.0 - t) * 6.0; }
+    if t < 0.0 {
+        t += 1.0;
+    }
+    if t > 1.0 {
+        t -= 1.0;
+    }
+    if t < 1.0 / 6.0 {
+        return p + (q - p) * 6.0 * t;
+    }
+    if t < 1.0 / 2.0 {
+        return q;
+    }
+    if t < 2.0 / 3.0 {
+        return p + (q - p) * (2.0 / 3.0 - t) * 6.0;
+    }
     p
 }
 
@@ -280,21 +308,30 @@ mod tests {
 
     #[test]
     fn test_rgb_with_alpha() {
-        assert_eq!(parse_color("rgb(255 0 0 / 0.5)"), Color::rgba(255, 0, 0, 127));
+        assert_eq!(
+            parse_color("rgb(255 0 0 / 0.5)"),
+            Color::rgba(255, 0, 0, 127)
+        );
         assert_eq!(parse_color("rgb(0 0 0 / 50%)"), Color::rgba(0, 0, 0, 127));
     }
 
     #[test]
     fn test_rgba() {
         assert_eq!(parse_color("rgba(0, 0, 0, 0.5)"), Color::rgba(0, 0, 0, 127));
-        assert_eq!(parse_color("rgba(255, 255, 255, 1)"), Color::rgba(255, 255, 255, 255));
+        assert_eq!(
+            parse_color("rgba(255, 255, 255, 1)"),
+            Color::rgba(255, 255, 255, 255)
+        );
         assert_eq!(parse_color("rgba(255, 0, 0, 0)"), Color::rgba(255, 0, 0, 0));
         assert_eq!(parse_color("rgba(0, 0, 0, 50%)"), Color::rgba(0, 0, 0, 127));
     }
 
     #[test]
     fn test_rgba_space_syntax() {
-        assert_eq!(parse_color("rgba(255 0 0 / 0.5)"), Color::rgba(255, 0, 0, 127));
+        assert_eq!(
+            parse_color("rgba(255 0 0 / 0.5)"),
+            Color::rgba(255, 0, 0, 127)
+        );
     }
 
     #[test]

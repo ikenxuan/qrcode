@@ -36,12 +36,10 @@ pub const DISK_RADIUS_5: f64 = 43.5;
 /// 0 表示该模块不承载数据（对齐标记、间隙、格式字段等）。
 pub const STRUCT_MASKS: [[u8; 15]; 4] = [
     [
-        0xff, 0x3f, 0xff, 0xff, 0xff, 0xcf, 0xff, 0xff, 0xff, 0xf3, 0xff, 0xff, 0x07, 0x80,
-        0xff,
+        0xff, 0x3f, 0xff, 0xff, 0xff, 0xcf, 0xff, 0xff, 0xff, 0xf3, 0xff, 0xff, 0x07, 0x80, 0xff,
     ],
     [
-        0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x3f, 0xf0,
-        0xff,
+        0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x3f, 0xf0, 0xff,
     ],
     [0xff; 15],
     [0xff; 15],
@@ -388,6 +386,7 @@ pub fn collect_positions(
 }
 
 /// 按给定位置把位序列拼成一个整数。
+#[cfg(test)]
 pub fn bits_to_int(bits: &[u8], positions: &[usize]) -> u32 {
     let mut value = 0u32;
     for &p in positions {
@@ -397,9 +396,31 @@ pub fn bits_to_int(bits: &[u8], positions: &[usize]) -> u32 {
 }
 
 /// 解码 15 位格式字段，返回 `(format_code, distance)`。
+#[cfg(test)]
 pub fn decode_format(bits_ring0: &[u8; RING_MODULES]) -> Option<(usize, u32)> {
     let positions = collect_positions(&STRUCT_BITS[0], FORMAT_START, FORMAT_LEN);
     let value = bits_to_int(bits_ring0, &positions) ^ FORMAT_XOR;
+    decode_format_value(value)
+}
+
+/// Read the format field through a virtual rotation/reversal without copying the ring.
+pub fn decode_format_oriented(
+    bits_ring0: &[u8; RING_MODULES],
+    rotation: usize,
+    reverse: bool,
+) -> Option<(usize, u32)> {
+    let value = oriented_bits_to_int(
+        bits_ring0,
+        &STRUCT_BITS[0],
+        FORMAT_START,
+        FORMAT_LEN,
+        rotation,
+        reverse,
+    ) ^ FORMAT_XOR;
+    decode_format_value(value)
+}
+
+fn decode_format_value(value: u32) -> Option<(usize, u32)> {
     let mut best_code = 0usize;
     let mut best_distance = u32::MAX;
     for (index, &codeword) in FORMAT_CODEWORDS.iter().enumerate() {
@@ -418,22 +439,171 @@ pub fn decode_format(bits_ring0: &[u8; RING_MODULES]) -> Option<(usize, u32)> {
 /// 解码 18 位参数字段，返回 `(param, mask_id, distance)`。
 ///
 /// 先尝试原值，失败后再用 [`FIELD18_FALLBACK_XOR`] 重试。
+#[cfg(test)]
 pub fn decode_field18(bits_ring1: &[u8; RING_MODULES]) -> Option<(usize, usize, u32)> {
     let positions = collect_positions(&STRUCT_BITS[1], FIELD18_START, FIELD18_LEN);
     let value = bits_to_int(bits_ring1, &positions);
-    for candidate in [value, value ^ FIELD18_FALLBACK_XOR] {
-        let mut best_index = 0usize;
-        let mut best_distance = u32::MAX;
-        for (index, &codeword) in CW18.iter().enumerate() {
-            let distance = hamming(candidate, codeword);
-            if distance < best_distance {
-                best_index = index;
-                best_distance = distance;
+    decode_field18_value(value)
+}
+
+/// Read the parameter field through a virtual rotation/reversal without copying the ring.
+pub fn decode_field18_oriented(
+    bits_ring1: &[u8; RING_MODULES],
+    rotation: usize,
+    reverse: bool,
+) -> Option<(usize, usize, u32)> {
+    let value = oriented_bits_to_int(
+        bits_ring1,
+        &STRUCT_BITS[1],
+        FIELD18_START,
+        FIELD18_LEN,
+        rotation,
+        reverse,
+    );
+    decode_field18_value(value)
+}
+
+// CW18 is a systematic linear (18, 6) code. The low 12 bits of
+// value ^ CW18[value >> 12] identify an error pattern independently of
+// the payload. Cache the 988 patterns with weight <= 3 in a 16 KiB table.
+const fn field18_syndrome(value: u32) -> usize {
+    ((value ^ CW18[(value >> 12) as usize]) & 0x0fff) as usize
+}
+
+const fn build_field18_errors() -> [u32; 4096] {
+    assert!(FIELD18_MAX_HAMMING == 3);
+    let mut errors = [u32::MAX; 4096];
+    errors[0] = 0;
+    let mut i = 0;
+    while i < FIELD18_LEN {
+        let e1 = 1 << i;
+        let syndrome = field18_syndrome(e1);
+        assert!(errors[syndrome] == u32::MAX);
+        errors[syndrome] = e1;
+        let mut j = i + 1;
+        while j < FIELD18_LEN {
+            let e2 = e1 | (1 << j);
+            let syndrome = field18_syndrome(e2);
+            assert!(errors[syndrome] == u32::MAX);
+            errors[syndrome] = e2;
+            let mut k = j + 1;
+            while k < FIELD18_LEN {
+                let e3 = e2 | (1 << k);
+                let syndrome = field18_syndrome(e3);
+                assert!(errors[syndrome] == u32::MAX);
+                errors[syndrome] = e3;
+                k += 1;
             }
+            j += 1;
         }
-        if best_distance <= FIELD18_MAX_HAMMING {
-            return Some((best_index, best_index & 0x0f, best_distance));
+        i += 1;
+    }
+    errors
+}
+
+static FIELD18_ERRORS: [u32; 4096] = build_field18_errors();
+
+fn field18_error_pattern(value: u32) -> Option<u32> {
+    let errors = FIELD18_ERRORS[field18_syndrome(value)];
+    (errors != u32::MAX).then_some(errors)
+}
+
+fn decode_field18_value(value: u32) -> Option<(usize, usize, u32)> {
+    for candidate in [value, value ^ FIELD18_FALLBACK_XOR] {
+        if let Some(errors) = field18_error_pattern(candidate) {
+            let param = ((candidate ^ errors) >> 12) as usize;
+            return Some((param, param & 0x0f, errors.count_ones()));
         }
     }
     None
+}
+
+fn oriented_bits_to_int(
+    ring: &[u8; RING_MODULES],
+    structure: &[u8; RING_MODULES],
+    start: usize,
+    count: usize,
+    rotation: usize,
+    reverse: bool,
+) -> u32 {
+    let rotation = rotation % RING_MODULES;
+    let mut value = 0u32;
+    let mut collected = 0usize;
+
+    for position in start..start + RING_MODULES * 4 {
+        let output_index = position % RING_MODULES;
+        if structure[output_index] == 0 {
+            continue;
+        }
+
+        let input_index = if reverse {
+            (rotation + RING_MODULES - output_index) % RING_MODULES
+        } else {
+            (output_index + rotation) % RING_MODULES
+        };
+        value = (value << 1) | (ring[input_index] as u32 & 1);
+        collected += 1;
+        if collected == count {
+            break;
+        }
+    }
+
+    value
+}
+
+#[cfg(test)]
+mod field18_tests {
+    use super::*;
+
+    // Retain the exhaustive decoder as an independent oracle, including the
+    // direct-before-XOR order and the first-index tie break.
+    fn reference_field18(value: u32) -> Option<(usize, usize, u32)> {
+        for candidate in [value, value ^ FIELD18_FALLBACK_XOR] {
+            let mut best = (0, u32::MAX);
+            for (param, &word) in CW18.iter().enumerate() {
+                let distance = (candidate ^ word).count_ones();
+                if distance < best.1 {
+                    best = (param, distance);
+                }
+            }
+            if best.1 <= FIELD18_MAX_HAMMING {
+                return Some((best.0, best.0 & 15, best.1));
+            }
+        }
+        None
+    }
+
+    #[test]
+    fn field18_syndrome_corrects_every_error_pattern_within_three_bits() {
+        for (a, &word_a) in CW18.iter().enumerate() {
+            assert_eq!(word_a >> 12, a as u32, "systematic codeword");
+            for (b, &word_b) in CW18.iter().enumerate() {
+                assert_eq!(word_a ^ word_b, CW18[a ^ b], "linear codeword");
+            }
+        }
+        assert_eq!(field18_error_pattern(0), Some(0));
+        for i in 0..18 {
+            let e1 = 1 << i;
+            assert_eq!(field18_error_pattern(e1), Some(e1));
+            for j in i + 1..18 {
+                let e2 = e1 | (1 << j);
+                assert_eq!(field18_error_pattern(e2), Some(e2));
+                for k in j + 1..18 {
+                    let e3 = e2 | (1 << k);
+                    assert_eq!(field18_error_pattern(e3), Some(e3));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn field18_decoder_matches_exhaustive_search_for_all_18_bit_inputs() {
+        for value in 0..1 << 18 {
+            assert_eq!(
+                decode_field18_value(value),
+                reference_field18(value),
+                "value={value:#x}"
+            );
+        }
+    }
 }

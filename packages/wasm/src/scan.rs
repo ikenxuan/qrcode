@@ -1,17 +1,68 @@
 //! QR 码扫描模块
 //!
 //! 从图片二进制数据中检测并解码 QR 码。
-//! 支持 PNG、JPEG、WebP 格式，内部使用多区域分块扫描与多种图像预处理策略
-//! 来提高在复杂场景（暗色背景、低对比度、小尺寸二维码等）下的识别率。
+//! 支持 PNG、JPEG、WebP 格式。先定位 QR 候选，再逐个解码候选；低对比度、
+//! 反色和异常场景只做有限次候选重试，不再对整图反复执行多策略解码。
 
 use image::{DynamicImage, GrayImage, Luma, Pixel, Rgb};
-use rxing::multi::qrcode::QRCodeMultiReader;
+use rxing::multi::qrcode::{detector::MultiDetector, QRCodeMultiReader};
+use rxing::qrcode::decoder::{qrcode_decoder::decode_bitmatrix_with_hints, QRCodeDecoderMetaData};
 use rxing::qrcode::QRCodeReader;
 use rxing::{
-    common::HybridBinarizer, multi::MultipleBarcodeReader, BinaryBitmap, DecodeHints,
-    Luma8LuminanceSource, Point, Reader,
+    common::{DetectorRXingResult, HybridBinarizer},
+    multi::MultipleBarcodeReader,
+    BinaryBitmap, DecodeHints, Luma8LuminanceSource, Point, Reader,
 };
 use serde::Serialize;
+
+#[cfg(test)]
+use std::cell::Cell;
+
+#[cfg(test)]
+#[derive(Clone, Copy, Default, Debug)]
+pub(crate) struct ScanWork {
+    pub candidate_passes: usize,
+    pub decode_passes: usize,
+    pub region_passes: usize,
+}
+
+#[cfg(test)]
+thread_local! {
+    static SCAN_WORK: Cell<ScanWork> = const { Cell::new(ScanWork {
+        candidate_passes: 0,
+        decode_passes: 0,
+        region_passes: 0,
+    }) };
+}
+
+#[cfg(test)]
+pub(crate) fn reset_scan_work() {
+    SCAN_WORK.with(|work| {
+        work.set(ScanWork::default());
+    });
+}
+
+#[cfg(test)]
+pub(crate) fn scan_work() -> ScanWork {
+    SCAN_WORK.with(Cell::get)
+}
+
+#[cfg(test)]
+fn note_candidate_pass() {
+    SCAN_WORK.with(|work| {
+        let mut value = work.get();
+        value.candidate_passes += 1;
+        work.set(value);
+    });
+}
+#[cfg(test)]
+fn note_decode_pass() {
+    SCAN_WORK.with(|work| {
+        let mut value = work.get();
+        value.decode_passes += 1;
+        work.set(value);
+    });
+}
 
 /// 图片坐标系中的一个定位点。
 #[derive(Serialize, Clone, Copy)]
@@ -116,13 +167,6 @@ impl ScanBounds {
         self.width().hypot(self.height())
     }
 
-    fn offset(&mut self, dx: u32, dy: u32) {
-        self.left += dx as f32;
-        self.right += dx as f32;
-        self.top += dy as f32;
-        self.bottom += dy as f32;
-    }
-
     fn intersection_over_union(self, other: Self) -> f32 {
         let width = (self.right.min(other.right) - self.left.max(other.left)).max(0.0);
         let height = (self.bottom.min(other.bottom) - self.top.max(other.top)).max(0.0);
@@ -188,23 +232,32 @@ impl LocatedText {
             bounds: Some(ScanBounds::from_circle(circle)),
         }
     }
-
-    fn offset(&mut self, dx: u32, dy: u32) {
-        for point in &mut self.points {
-            point.x += dx as f32;
-            point.y += dy as f32;
-        }
-        if let Some(circle) = &mut self.circle {
-            circle.cx += dx as f32;
-            circle.cy += dy as f32;
-        }
-        if let Some(bounds) = &mut self.bounds {
-            bounds.offset(dx, dy);
-        }
-    }
 }
 
 /// 扫描图片中的所有 QR 码，返回文本与原图坐标下的位置。
+fn qr_exclusion_bounds(found: &[LocatedText]) -> Vec<(f64, f64, f64, f64)> {
+    found
+        .iter()
+        .filter_map(|item| item.bounds)
+        .map(|bounds| {
+            (
+                bounds.left as f64,
+                bounds.top as f64,
+                bounds.right as f64,
+                bounds.bottom as f64,
+            )
+        })
+        .collect()
+}
+
+fn append_douyin_results(gray: &GrayImage, found: &mut Vec<LocatedText>) {
+    let excluded = qr_exclusion_bounds(found);
+    found.extend(
+        crate::dy::decode_gray_all_detailed_excluding(gray, &excluded)
+            .into_iter()
+            .map(LocatedText::from_dy),
+    );
+}
 pub fn scan_qr_all_detailed(image_bytes: &[u8]) -> Vec<ScanOutcome> {
     let Ok(img) = image::load_from_memory(image_bytes) else {
         return Vec::new();
@@ -231,40 +284,134 @@ pub fn scan_qr_all(image_bytes: &[u8]) -> Vec<String> {
         .collect()
 }
 
-fn scan_gray_detailed(gray: &GrayImage) -> Vec<LocatedText> {
-    let (width, height) = gray.dimensions();
-    let mut found = try_decode(gray);
+struct CandidateDecode {
+    found: Vec<LocatedText>,
+    candidates: usize,
+}
 
-    // 命中多个清晰码后仍补扫一次对比度增强版本，避免漏掉同图中的低对比度码。
-    // 只有一个或没有命中时，完整预处理集合本身已包含该增强版本。
-    if found.len() >= 2 {
-        found.extend(try_decode(&enhance_contrast(gray)));
-    } else {
-        found.extend(try_all_strategies(gray));
+/// 用 rxing 的多码定位器先找候选，再逐个解码候选的 bit matrix。
+///
+/// 这是快路径的核心：定位只做一次，失败候选不会触发整图重复解码。
+fn decode_candidates(gray: &GrayImage) -> CandidateDecode {
+    #[cfg(test)]
+    note_candidate_pass();
+    let (width, height) = gray.dimensions();
+    let Ok(source) = Luma8LuminanceSource::new(gray.as_raw().clone(), width, height) else {
+        return CandidateDecode {
+            found: Vec::new(),
+            candidates: 0,
+        };
+    };
+    let bitmap = BinaryBitmap::new(HybridBinarizer::new(source));
+    let mut hints = DecodeHints::default();
+    hints.TryHarder = Some(true);
+    hints.CharacterSet = Some("UTF-8".to_owned());
+
+    let candidates = MultiDetector::new(bitmap.get_black_matrix())
+        .detectMulti(&hints)
+        .unwrap_or_default();
+    let mut found = Vec::new();
+
+    for candidate in &candidates {
+        let Ok(result) = decode_bitmatrix_with_hints(candidate.getBits(), &hints) else {
+            continue;
+        };
+
+        let mut text = result.getText().to_string();
+        if text.contains('\u{FFFD}') {
+            let mut fallback_hints = DecodeHints::default();
+            fallback_hints.TryHarder = Some(true);
+            if let Ok(fallback) = decode_bitmatrix_with_hints(candidate.getBits(), &fallback_hints)
+            {
+                let fallback_text = fallback.getText().to_string();
+                if !fallback_text.contains('\u{FFFD}') {
+                    text = fallback_text;
+                }
+            }
+        }
+        if text.is_empty() {
+            continue;
+        }
+
+        let mut points = candidate.getPoints().to_vec();
+        if let Some(other) = result.getOther() {
+            if let Some(meta) = other.downcast_ref::<QRCodeDecoderMetaData>() {
+                meta.applyMirroredCorrection(&mut points);
+            }
+        }
+        found.push(LocatedText::from_points(text, &points));
     }
-    if found.len() < 2 && (width > 1024 || height > 1024) {
-        found.extend(scan_regions(gray, width, height));
+
+    CandidateDecode {
+        found,
+        candidates: candidates.len(),
+    }
+}
+
+fn is_uniform(gray: &GrayImage) -> bool {
+    let Some(first) = gray.as_raw().first() else {
+        return true;
+    };
+    gray.as_raw().iter().all(|pixel| pixel == first)
+}
+
+fn scan_gray_detailed(gray: &GrayImage) -> Vec<LocatedText> {
+    if is_uniform(gray) {
+        return Vec::new();
+    }
+
+    let (width, height) = gray.dimensions();
+    let area = width as u64 * height as u64;
+    let mut found = Vec::new();
+    let mut candidates_seen = 0usize;
+
+    // 原图：绝大多数清晰码和艺术码在这里命中。
+    let original = decode_candidates(gray);
+    candidates_seen += original.candidates;
+    found.extend(original.found);
+
+    // 已确认 QR 框占满画面时，剩余边缘不足以容纳另一个可采样的 QR；
+    // 不必再对整张图做增强/反色扫描，仍执行一次抖音原图检查。
+    if crate::dy::exclusion_leaves_only_narrow_borders(gray, &qr_exclusion_bounds(&found)) {
+        append_douyin_results(gray, &mut found);
+        return sort_and_deduplicate(found);
+    }
+
+    // 对比度增强：覆盖低对比度码，尤其是同图里清晰码旁边的淡码。
+    let enhanced = enhance_contrast(gray);
+    let enhanced_result = decode_candidates(&enhanced);
+    candidates_seen += enhanced_result.candidates;
+    found.extend(enhanced_result.found);
+
+    // 反色：覆盖浅色码、深色背景和倒置码。
+    let inverted = invert(gray);
+    let inverted_result = decode_candidates(&inverted);
+    candidates_seen += inverted_result.candidates;
+    found.extend(inverted_result.found);
+
+    // 只有前三次都没有结果时才继续尝试更昂贵的变体。
+    // 大空白图在这里直接跳过，不再进入旧的分块扫描。
+    if found.is_empty() && (candidates_seen > 0 || area <= 1_048_576) {
+        let sharp = sharpen(gray);
+        let sharp_result = decode_candidates(&sharp);
+        candidates_seen += sharp_result.candidates;
+        found.extend(sharp_result.found);
+
+        let inverted_enhanced = enhance_contrast(&inverted);
+        let inverted_enhanced_result = decode_candidates(&inverted_enhanced);
+        candidates_seen += inverted_enhanced_result.candidates;
+        found.extend(inverted_enhanced_result.found);
+    }
+
+    // 小图或“看到候选但候选解码失败”时，再保留一次旧的单图兜底。
+    // 这条路径不会进入分块扫描。
+    if found.is_empty() && (candidates_seen > 0 || area <= 1_048_576) {
+        found.extend(try_decode(gray));
     }
 
     // 标准 QR 的定位图案也会形成暗色连通域。先把已确认 QR 的近似码区
     // 从抖音候选搜索中排除，避免对这些方形定位图案执行高成本环采样。
-    let excluded = found
-        .iter()
-        .filter_map(|item| item.bounds)
-        .map(|bounds| {
-            (
-                bounds.left as f64,
-                bounds.top as f64,
-                bounds.right as f64,
-                bounds.bottom as f64,
-            )
-        })
-        .collect::<Vec<_>>();
-    let dy = crate::dy::decode_gray_all_detailed_excluding(gray, &excluded)
-        .into_iter()
-        .map(LocatedText::from_dy)
-        .collect::<Vec<_>>();
-    found.extend(dy);
+    append_douyin_results(gray, &mut found);
     sort_and_deduplicate(found)
 }
 /// 将图片转为灰度，透明像素合成到白色背景上。
@@ -285,6 +432,9 @@ pub(crate) fn to_gray_with_white_bg(img: &DynamicImage) -> GrayImage {
 }
 
 fn try_decode(gray: &GrayImage) -> Vec<LocatedText> {
+    #[cfg(test)]
+    note_decode_pass();
+
     let mut found = decode_multiple_with(gray, Some("UTF-8"));
     if found.iter().any(|item| item.text.contains('\u{FFFD}')) {
         let fallback = decode_multiple_with(gray, None);
@@ -357,43 +507,6 @@ fn decode_with(gray: &GrayImage, charset: Option<&str>, pure: bool) -> Option<Lo
     let result = reader.decode_with_hints(&mut bitmap, &hints).ok()?;
     let text = result.getText().to_string();
     (!text.is_empty()).then(|| LocatedText::from_points(text, result.getPoints()))
-}
-
-fn try_all_strategies(gray: &GrayImage) -> Vec<LocatedText> {
-    let bin = binarize_otsu(gray);
-    let sharp = sharpen(gray);
-    let contrast = enhance_contrast(gray);
-    let con_bin = binarize_otsu(&contrast);
-    let sharp_bin = binarize_otsu(&sharp);
-    let inv = invert(gray);
-    let bin_inv = invert(&bin);
-    [
-        &bin, &sharp, &contrast, &con_bin, &sharp_bin, &inv, &bin_inv,
-    ]
-    .into_iter()
-    .flat_map(try_decode)
-    .collect()
-}
-
-/// 多区域分块扫描；每个区域的结果最终与整图结果统一去重。
-fn scan_regions(gray: &GrayImage, width: u32, height: u32) -> Vec<LocatedText> {
-    let small = 400.min((width.min(height) as f64 * 0.3) as u32);
-    let medium = 600.min((width.min(height) as f64 * 0.5) as u32);
-    let large = 800.min((width.max(height) as f64 * 0.6) as u32);
-    let mut found = Vec::new();
-
-    for (x, y, w, h) in build_regions(width, height, small, medium, large) {
-        let region = extract_region(gray, x, y, w, h);
-        let mut region_found = try_decode(&region);
-        if region_found.is_empty() {
-            region_found = try_all_strategies(&region);
-        }
-        for item in &mut region_found {
-            item.offset(x, y);
-        }
-        found.extend(region_found);
-    }
-    found
 }
 
 fn same_location(a: &LocatedText, b: &LocatedText) -> bool {
@@ -490,103 +603,10 @@ fn sort_and_deduplicate(found: Vec<LocatedText>) -> Vec<LocatedText> {
     output.extend(unlocated.into_iter().map(|(_, item)| item));
     output
 }
-/// 构建扫描区域列表
-///
-/// 返回 (x, y, width, height) 元组的列表，覆盖：
-/// - 四角（小/中/大三种尺寸）
-/// - 顶部/底部中间
-/// - 左右中间
-/// - 图片中心
-fn build_regions(w: u32, h: u32, s: u32, m: u32, l: u32) -> Vec<(u32, u32, u32, u32)> {
-    let mut r = Vec::new();
-    let (sw, sh) = (s.min(w), s.min(h));
-    let (mw, mh) = (m.min(w), m.min(h));
-    let (bw, bh) = (l.min(w), l.min(h));
-
-    // 四角 - 小块
-    r.push((0, 0, sw, sh));
-    r.push((w.saturating_sub(sw), 0, sw, sh));
-    r.push((0, h.saturating_sub(sh), sw, sh));
-    r.push((w.saturating_sub(sw), h.saturating_sub(sh), sw, sh));
-    // 四角 - 中块
-    r.push((0, 0, mw, mh));
-    r.push((w.saturating_sub(mw), 0, mw, mh));
-    r.push((0, h.saturating_sub(mh), mw, mh));
-    r.push((w.saturating_sub(mw), h.saturating_sub(mh), mw, mh));
-    // 四角 - 大块
-    r.push((0, 0, bw, bh));
-    r.push((w.saturating_sub(bw), 0, bw, bh));
-    r.push((0, h.saturating_sub(bh), bw, bh));
-    r.push((w.saturating_sub(bw), h.saturating_sub(bh), bw, bh));
-    // 顶部/底部中间
-    if w > mw + mw / 2 {
-        r.push(((w - sw) / 2, 0, sw, sh));
-        if h > mh + mh / 2 {
-            r.push(((w - sw) / 2, h.saturating_sub(sh), sw, sh));
-        }
-    }
-    // 左右中间
-    if h > mh + mh / 2 {
-        let mid_y = (h - sh) / 2;
-        r.push((0, mid_y, sw, sh));
-        if w > mw + mw / 2 {
-            r.push((w.saturating_sub(sw), mid_y, sw, sh));
-        }
-    }
-    // 中心
-    if w > mw && h > mh {
-        r.push(((w - sw) / 2, (h - sh) / 2, sw, sh));
-    }
-    r
-}
-
-/// 从灰度图中提取指定矩形区域
-fn extract_region(gray: &GrayImage, x: u32, y: u32, w: u32, h: u32) -> GrayImage {
-    let mut region = GrayImage::new(w, h);
-    for dy in 0..h {
-        for dx in 0..w {
-            let sx = x + dx;
-            let sy = y + dy;
-            if sx < gray.width() && sy < gray.height() {
-                region.put_pixel(dx, dy, *gray.get_pixel(sx, sy));
-            }
-        }
-    }
-    region
-}
-
 /// 反色处理，用于检测白底黑码被反转的情况（如深色背景上的浅色 QR 码）
 fn invert(gray: &GrayImage) -> GrayImage {
     GrayImage::from_fn(gray.width(), gray.height(), |x, y| {
         Luma([255 - gray.get_pixel(x, y).0[0]])
-    })
-}
-
-/// Otsu 自适应阈值二值化
-///
-/// 通过最大化类间方差自动计算最佳阈值，将灰度图转为纯黑白图像。
-/// 适用于光照不均匀或对比度不足的场景。
-fn binarize_otsu(gray: &GrayImage) -> GrayImage {
-    let mut histogram = [0u32; 256];
-    for p in gray.pixels() { histogram[p.0[0] as usize] += 1; }
-    let total = gray.width() * gray.height();
-    let mut sum: f64 = 0.0;
-    for (i, &c) in histogram.iter().enumerate() { sum += i as f64 * c as f64; }
-
-    let (mut sum_b, mut w_b, mut max_var, mut threshold) = (0.0f64, 0u32, 0.0f64, 0u8);
-    for (t, &c) in histogram.iter().enumerate() {
-        w_b += c;
-        if w_b == 0 { continue; }
-        let w_f = total - w_b;
-        if w_f == 0 { break; }
-        sum_b += t as f64 * c as f64;
-        let diff = sum_b / w_b as f64 - (sum - sum_b) / w_f as f64;
-        let var = w_b as f64 * w_f as f64 * diff * diff;
-        if var > max_var { max_var = var; threshold = t as u8; }
-    }
-
-    GrayImage::from_fn(gray.width(), gray.height(), |x, y| {
-        Luma([if gray.get_pixel(x, y).0[0] > threshold { 255 } else { 0 }])
     })
 }
 
@@ -596,11 +616,15 @@ fn binarize_otsu(gray: &GrayImage) -> GrayImage {
 /// 提升低对比度图像中 QR 码与背景的区分度。
 fn enhance_contrast(gray: &GrayImage) -> GrayImage {
     let mut histogram = [0u32; 256];
-    for p in gray.pixels() { histogram[p.0[0] as usize] += 1; }
+    for p in gray.pixels() {
+        histogram[p.0[0] as usize] += 1;
+    }
     let total = (gray.width() * gray.height()) as f64;
     let mut cdf = [0f64; 256];
     cdf[0] = histogram[0] as f64;
-    for i in 1..256 { cdf[i] = cdf[i - 1] + histogram[i] as f64; }
+    for i in 1..256 {
+        cdf[i] = cdf[i - 1] + histogram[i] as f64;
+    }
     let cdf_min = cdf.iter().copied().find(|&v| v > 0.0).unwrap_or(0.0);
 
     GrayImage::from_fn(gray.width(), gray.height(), |x, y| {
@@ -624,10 +648,10 @@ fn sharpen(gray: &GrayImage) -> GrayImage {
         let mut s: i32 = 0;
         for ky in 0..3i32 {
             for kx in 0..3i32 {
-                s += gray.get_pixel(
-                    (x as i32 + kx - 1) as u32,
-                    (y as i32 + ky - 1) as u32,
-                ).0[0] as i32 * k[(ky * 3 + kx) as usize];
+                s += gray
+                    .get_pixel((x as i32 + kx - 1) as u32, (y as i32 + ky - 1) as u32)
+                    .0[0] as i32
+                    * k[(ky * 3 + kx) as usize];
             }
         }
         Luma([s.clamp(0, 255) as u8])
