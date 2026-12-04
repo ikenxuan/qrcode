@@ -3,20 +3,18 @@
 import type { ReactNode } from 'react';
 import { Button, Chip, Modal, Tabs } from '@heroui/react';
 import { Camera, ImageUp, ScanLine, ShieldCheck } from 'lucide-react';
-import { CameraScanPanel } from './camera-scan-panel';
-import type { QRCodeModule } from './types';
 
 export type ScanMode = 'camera' | 'upload';
 
 export function ScanDialog({
-  qr,
+  onOpenCamera,
   uploadPanel,
   isOpen,
   mode,
   onModeChange,
   onOpenChange,
 }: {
-  qr: QRCodeModule | null;
+  onOpenCamera: () => void;
   uploadPanel: ReactNode;
   isOpen: boolean;
   mode: ScanMode;
@@ -29,10 +27,7 @@ export function ScanDialog({
         aria-label="打开扫码工具"
         className="fixed bottom-[calc(1rem+env(safe-area-inset-bottom))] right-[calc(1rem+env(safe-area-inset-right))] z-30 hidden size-11 justify-center rounded-full p-0 shadow-md md:flex"
         variant="secondary"
-        onPress={() => {
-          onModeChange('camera');
-          onOpenChange(true);
-        }}
+        onPress={onOpenCamera}
       >
         <ScanLine aria-hidden size={18} />
       </Button>
@@ -45,18 +40,21 @@ export function ScanDialog({
                 <Modal.Heading className="text-xl font-semibold">识别二维码</Modal.Heading>
                 <Chip color="success" size="sm" variant="soft">仅在本机处理</Chip>
               </div>
-              <p className="mt-1 text-sm text-muted">拍一张，或从图片中读取内容。</p>
+              <p className="mt-1 text-sm text-muted">从图片中识别，或进入全屏相机实时扫描。</p>
             </Modal.Header>
             <Modal.Body className="min-h-0 overscroll-contain px-4 pb-4 sm:px-6">
               <Tabs
                 className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4"
                 selectedKey={mode}
-                onSelectionChange={(key) => onModeChange(String(key) as ScanMode)}
+                onSelectionChange={(key) => {
+                  if (key === 'camera') onOpenCamera();
+                  else onModeChange('upload');
+                }}
               >
                 <Tabs.ListContainer className="min-w-0">
                   <Tabs.List aria-label="识别方式" className="grid w-full grid-cols-2">
                     <Tabs.Tab className="min-h-11 min-w-0 justify-center gap-1 whitespace-nowrap px-1 text-xs" id="camera">
-                      <Camera aria-hidden size={16} />拍照扫码<Tabs.Indicator />
+                      <Camera aria-hidden size={16} />实时扫码<Tabs.Indicator />
                     </Tabs.Tab>
                     <Tabs.Tab className="min-h-11 min-w-0 justify-center gap-1 whitespace-nowrap px-1 text-xs" id="upload">
                       <ImageUp aria-hidden size={16} />图片识别<Tabs.Indicator />
@@ -64,7 +62,7 @@ export function ScanDialog({
                   </Tabs.List>
                 </Tabs.ListContainer>
                 <Tabs.Panel className="min-w-0" id="camera">
-                  {isOpen && mode === 'camera' ? <CameraScanPanel qr={qr} /> : null}
+                  <Button className="min-h-12 w-full" variant="secondary" onPress={onOpenCamera}><Camera aria-hidden size={18} />进入全屏相机</Button>
                 </Tabs.Panel>
                 <Tabs.Panel className="min-w-0" id="upload">
                   {isOpen && mode === 'upload' ? uploadPanel : null}

@@ -16,6 +16,75 @@ export function stopMediaStream(stream: Pick<MediaStream, 'getTracks'> | null | 
   }
 }
 
+/** Bind one preview lifetime; pending playback callbacks are ignored after cleanup. */
+export function connectCameraPreview(
+  video: HTMLVideoElement,
+  stream: MediaStream,
+  { onReadyChange, onError }: {
+    onReadyChange: (ready: boolean) => void;
+    onError: (reason: unknown) => void;
+  },
+) {
+  const track = stream.getVideoTracks()[0];
+  let disposed = false;
+  let failed = false;
+  const ownsPreview = () => !disposed && video.srcObject === stream;
+  const fail = (reason: unknown) => {
+    if (disposed || failed) return;
+    failed = true;
+    onReadyChange(false);
+    onError(reason);
+  };
+  const updateReady = () => {
+    if (!ownsPreview() || failed) return;
+    onReadyChange(
+      video.readyState >= 2 // HAVE_CURRENT_DATA
+      && video.videoWidth > 0
+      && video.videoHeight > 0
+      && track.readyState === 'live'
+      && !track.muted,
+    );
+  };
+  const handleEnded = () => fail(new Error('摄像头连接已中断，请重新开启相机后重试。'));
+  const handleVideoError = () => fail(video.error ?? new Error('相机画面播放失败，请重新开启相机。'));
+
+  if (!track || track.readyState === 'ended') {
+    handleEnded();
+    return () => { disposed = true; };
+  }
+
+  const readyEvents = ['loadeddata', 'canplay', 'playing', 'resize', 'emptied'] as const;
+  for (const event of readyEvents) video.addEventListener(event, updateReady);
+  video.addEventListener('error', handleVideoError);
+  track.addEventListener('ended', handleEnded);
+  track.addEventListener('mute', updateReady);
+  track.addEventListener('unmute', updateReady);
+
+  try {
+    video.srcObject = stream;
+    updateReady();
+    void video.play().then(updateReady).catch((reason: unknown) => {
+      if (ownsPreview()) fail(reason);
+    });
+  }
+  catch (reason) {
+    fail(reason);
+  }
+
+  return () => {
+    disposed = true;
+    for (const event of readyEvents) video.removeEventListener(event, updateReady);
+    video.removeEventListener('error', handleVideoError);
+    track.removeEventListener('ended', handleEnded);
+    track.removeEventListener('mute', updateReady);
+    track.removeEventListener('unmute', updateReady);
+    if (video.srcObject === stream) {
+      video.pause();
+      video.srcObject = null;
+    }
+  };
+}
+
 export function supportsTorch(capabilities: unknown) {
   if (!capabilities || typeof capabilities !== 'object') return false;
 

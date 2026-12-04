@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { gsap } from 'gsap';
 import { Button, Card, Tabs, toast } from '@heroui/react';
 import { useMediaQuery } from 'fumadocs-core/utils/use-media-query';
@@ -21,6 +22,7 @@ import { findClipboardImage, isEditableClipboardTarget, isSupportedImage, measur
 export { HomeHero };
 
 export const QRCodePlayground = () => {
+  const router = useRouter();
   const workspaceRef = useRef<HTMLElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const logoInputRef = useRef<HTMLInputElement>(null);
@@ -460,10 +462,7 @@ export const QRCodePlayground = () => {
               className="min-h-11 shrink-0 md:hidden"
               size="sm"
               variant="tertiary"
-              onPress={() => {
-                setScanMode('camera');
-                setIsScanDialogOpen(true);
-              }}
+              onPress={() => router.push('/scan/')}
             >
               <ScanLine aria-hidden size={16} />扫一扫
             </Button>
@@ -527,7 +526,10 @@ export const QRCodePlayground = () => {
         mode={scanMode}
         onModeChange={setScanMode}
         onOpenChange={setIsScanDialogOpen}
-        qr={qr}
+        onOpenCamera={() => {
+          setIsScanDialogOpen(false);
+          router.push('/scan/');
+        }}
         uploadPanel={
           <UploadScanPanel
             details={uploadDetails}

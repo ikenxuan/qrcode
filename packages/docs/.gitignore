@@ -7,6 +7,9 @@
 # test & build
 /coverage
 /.next/
+/.next-https/
+/.next-tunnel/
+/.dev-https/
 /out/
 /build
 *.tsbuildinfo

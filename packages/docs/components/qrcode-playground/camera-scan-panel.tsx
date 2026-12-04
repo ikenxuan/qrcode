@@ -6,6 +6,7 @@ import { gsap } from 'gsap';
 import { Camera, Flashlight, X } from 'lucide-react';
 import {
   applyTorch,
+  connectCameraPreview,
   createCameraSessionController,
   getCameraErrorMessage,
   getTorchState,
@@ -71,22 +72,10 @@ export function CameraScanPanel({ qr }: CameraScanPanelProps) {
       return;
     }
 
-    const track = stream.getVideoTracks()[0];
-    const handleTrackEnded = () => {
-      stopCamera(sessionId, '摄像头连接已中断，请重新开启相机后重试。');
-    };
-
-    track?.addEventListener('ended', handleTrackEnded);
-    video.srcObject = stream;
-    void video.play().catch((reason: unknown) => {
-      stopCamera(sessionId, getCameraErrorMessage(reason));
+    return connectCameraPreview(video, stream, {
+      onReadyChange: setIsVideoReady,
+      onError: (reason) => stopCamera(sessionId, getCameraErrorMessage(reason)),
     });
-
-    return () => {
-      track?.removeEventListener('ended', handleTrackEnded);
-      video.pause();
-      video.srcObject = null;
-    };
   }, [stream, stopCamera]);
 
   useEffect(() => {
@@ -375,11 +364,8 @@ export function CameraScanPanel({ qr }: CameraScanPanelProps) {
               ref={videoRef}
               aria-label="相机实时取景画面"
               autoPlay
-              className="h-full w-full object-cover"
+              className="h-full w-full object-contain"
               muted
-              onLoadedData={() => {
-                if (videoRef.current?.srcObject === stream) setIsVideoReady(true);
-              }}
               playsInline
             />
             <span className="pointer-events-none absolute left-3 top-3 flex items-center gap-1.5 rounded-full bg-black/65 px-3 py-1.5 text-xs font-medium text-white">
@@ -400,7 +386,7 @@ export function CameraScanPanel({ qr }: CameraScanPanelProps) {
           {stream ? (
             <Button
               className="min-h-12 w-full sm:w-auto"
-              isDisabled={!qr || isCapturing || !isVideoReady}
+              isDisabled={!qr || isCapturing || isTogglingTorch || !isVideoReady}
               onPress={() => void captureAndScan()}
             >
               {isCapturing ? <Spinner aria-hidden size="sm" /> : <Camera aria-hidden />}

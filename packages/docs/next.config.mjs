@@ -17,6 +17,8 @@ const config = {
     unoptimized: true,
   },
   reactStrictMode: true,
+  // 开发脚本显式允许本机局域网地址访问开发资源。
+  allowedDevOrigins: process.env.NEXT_DEV_ORIGINS?.split(',').filter(Boolean),
   serverExternalPackages: ['typescript', 'twoslash'],
   // 允许用独立目录启动第二个开发实例，避免和现有 `.next` 缓存互相覆盖。
   distDir: process.env.NEXT_DIST_DIR || '.next',
