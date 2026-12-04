@@ -1,8 +1,12 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Card, toast } from '@heroui/react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { gsap } from 'gsap';
+import { Button, Card, Tabs, toast } from '@heroui/react';
+import { useMediaQuery } from 'fumadocs-core/utils/use-media-query';
+import { ArrowRight, ScanLine, SlidersHorizontal } from 'lucide-react';
 import { createAnnotatedImage } from './annotate';
+import { ScanDialog } from './scan-dialog';
 import { buildCodeSamples } from './code-samples';
 import { defaultPlaygroundState, fileExtensions, mimeTypes } from './constants';
 import { HomeHero } from './home-hero';
@@ -12,10 +16,12 @@ import { CodeSamplePanel } from './code-sample-panel';
 import { PreviewPanel, UploadScanPanel } from './preview-panels';
 import type { CodeSample, CodeSampleKey, LogoState, QRCodeModule, ScanDetails } from './types';
 import { base64ByteLength, revokeObjectUrl } from './utils';
+import { findClipboardImage, isEditableClipboardTarget, isSupportedImage, measureDuration } from './interaction-utils';
 
 export { HomeHero };
 
 export const QRCodePlayground = () => {
+  const workspaceRef = useRef<HTMLElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const logoInputRef = useRef<HTMLInputElement>(null);
   const centerInputRef = useRef<HTMLInputElement>(null);
@@ -25,6 +31,11 @@ export const QRCodePlayground = () => {
   const hasRenderedOnceRef = useRef(false);
   const currentScanVersionRef = useRef(0);
   const uploadScanVersionRef = useRef(0);
+  const pendingUploadFileRef = useRef<File | null>(null);
+  const [mobileView, setMobileView] = useState<'edit' | 'preview'>('edit');
+  const isWideWorkspace = useMediaQuery('(min-width: 1024px)') === true;
+  const [isScanDialogOpen, setIsScanDialogOpen] = useState(false);
+  const [scanMode, setScanMode] = useState<'camera' | 'upload'>('camera');
   const [qr, setQr] = useState<QRCodeModule | null>(null);
   const [state, setState] = useState(defaultPlaygroundState);
   const [logo, setLogo] = useState<LogoState>({ bytes: null, name: '', previewUrl: '' });
@@ -36,9 +47,12 @@ export const QRCodePlayground = () => {
   const [previewUrl, setPreviewUrl] = useState('');
   const [byteLength, setByteLength] = useState(0);
   const [isRendering, setIsRendering] = useState(false);
+  const [generationTimeMs, setGenerationTimeMs] = useState<number | null>(null);
   const [error, setError] = useState('');
   const [scanResult, setScanResult] = useState('尚未扫描');
+  const [scanTimeMs, setScanTimeMs] = useState<number | null>(null);
   const [uploadResult, setUploadResult] = useState('等待上传图片');
+  const [uploadScanTimeMs, setUploadScanTimeMs] = useState<number | null>(null);
   const [uploadPreviewUrl, setUploadPreviewUrl] = useState('');
   const [uploadDetails, setUploadDetails] = useState<ScanDetails[] | null>(null);
   const [selectedCodeKey, setSelectedCodeKey] = useState<CodeSampleKey>('node');
@@ -59,6 +73,22 @@ export const QRCodePlayground = () => {
   );
   const selectedSample = codeSamples.find((sample) => sample.key === selectedCodeKey) ?? codeSamples[0];
   const mimeType = mimeTypes[outputFormat];
+
+  useEffect(() => {
+    const root = workspaceRef.current;
+    if (!root) return;
+
+    const media = gsap.matchMedia(root);
+    media.add('(prefers-reduced-motion: no-preference)', () => {
+      gsap.fromTo(
+        root.querySelector('[data-workspace-enter]'),
+        { autoAlpha: 0, y: 8 },
+        { autoAlpha: 1, y: 0, duration: 0.42, ease: 'power2.out', clearProps: 'opacity,visibility,transform' },
+      );
+    });
+
+    return () => media.revert();
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -83,10 +113,11 @@ export const QRCodePlayground = () => {
     let cancelled = false;
     let nextUrl = '';
     let committed = false;
-    setIsRendering(true);
-    setError('');
-
     const render = async () => {
+      setGenerationTimeMs(null);
+      setIsRendering(true);
+      setError('');
+      const startedAt = performance.now();
       try {
         let nextByteLength = 0;
 
@@ -144,6 +175,7 @@ export const QRCodePlayground = () => {
       }
       finally {
         if (!cancelled && renderVersion === renderVersionRef.current) {
+          setGenerationTimeMs(measureDuration(startedAt, performance.now()));
           setIsRendering(false);
         }
       }
@@ -183,26 +215,33 @@ export const QRCodePlayground = () => {
     if (!qr) return;
 
     setScanResult('扫描中...');
+    setScanTimeMs(null);
 
     const scanVersion = ++currentScanVersionRef.current;
+    let recognitionStartedAt: number | null = null;
 
     try {
       const image = isDy
         ? await qr.generateDy(dyOptions, 'png', 'binary')
         : await qr.generate(qrOptions, 'png', 'binary');
+      recognitionStartedAt = performance.now();
       const result = await qr.scan(image);
       if (scanVersion === currentScanVersionRef.current) {
+        setScanTimeMs(measureDuration(recognitionStartedAt, performance.now()));
         setScanResult(result.length ? result.map((text, index) => (index + 1) + '. ' + text).join('\n') : '未识别到二维码');
       }
     }
     catch (reason) {
       if (scanVersion === currentScanVersionRef.current) {
+        if (recognitionStartedAt !== null) {
+          setScanTimeMs(measureDuration(recognitionStartedAt, performance.now()));
+        }
         setScanResult(reason instanceof Error ? reason.message : '扫描失败');
       }
     }
   };
 
-  const scanUpload = async (file: File | undefined) => {
+  const scanUpload = useCallback(async (file: File | undefined) => {
     if (!file) return;
 
     const preview = URL.createObjectURL(file);
@@ -212,22 +251,27 @@ export const QRCodePlayground = () => {
       return preview;
     });
     setUploadDetails(null);
+    setUploadScanTimeMs(null);
 
     if (!qr) {
+      pendingUploadFileRef.current = file;
       setUploadResult('扫码模块加载中...');
       return;
     }
 
+    pendingUploadFileRef.current = null;
     setUploadResult('扫描中...');
 
     const scanVersion = ++uploadScanVersionRef.current;
+    let recognitionStartedAt: number | null = null;
 
     try {
       const bytes = new Uint8Array(await file.arrayBuffer());
-      const details = await qr.scanDetailed(bytes);
+      recognitionStartedAt = performance.now();
+      const results = await qr.scanDetailed(bytes);
       if (scanVersion !== uploadScanVersionRef.current) return;
 
-      const results = details;
+      setUploadScanTimeMs(measureDuration(recognitionStartedAt, performance.now()));
       setUploadDetails(results);
       setUploadResult(results.length ? results.map(({ text }, index) => (index + 1) + '. ' + text).join('\n') : '未识别到二维码');
 
@@ -254,11 +298,44 @@ export const QRCodePlayground = () => {
     }
     catch (reason) {
       if (scanVersion === uploadScanVersionRef.current) {
+        if (recognitionStartedAt !== null) {
+          setUploadScanTimeMs(measureDuration(recognitionStartedAt, performance.now()));
+        }
         setUploadDetails(null);
         setUploadResult(reason instanceof Error ? reason.message : '扫描失败');
       }
     }
-  };
+  }, [qr]);
+
+  useEffect(() => {
+    const pendingFile = pendingUploadFileRef.current;
+    if (!qr || !pendingFile) return;
+    pendingUploadFileRef.current = null;
+    void scanUpload(pendingFile);
+  }, [qr, scanUpload]);
+
+  useEffect(() => {
+    const handlePaste = (event: ClipboardEvent) => {
+      if (isEditableClipboardTarget(event.target as { tagName?: string; isContentEditable?: boolean } | null)) return;
+      const imageFile = findClipboardImage(event.clipboardData);
+      if (!imageFile) return;
+
+      event.preventDefault();
+      if (!isSupportedImage(imageFile)) {
+        toast.danger('不支持的图片格式', {
+          description: '目前仅支持 PNG、JPEG、WebP 图片。',
+        });
+        return;
+      }
+
+      setScanMode('upload');
+      setIsScanDialogOpen(true);
+      void scanUpload(imageFile);
+    };
+
+    window.addEventListener('paste', handlePaste);
+    return () => window.removeEventListener('paste', handlePaste);
+  }, [scanUpload]);
 
   const pickLogo = async (file: File | undefined) => {
     if (!file) return;
@@ -333,70 +410,134 @@ export const QRCodePlayground = () => {
     }
   };
 
+  const editorControls = (
+    <PlaygroundControls
+      centerImageInputRef={centerInputRef}
+      centerImageName={centerImage.name}
+      centerImagePreviewUrl={centerImage.previewUrl}
+      hasCenterImage={hasCenterImage}
+      hasLogo={hasLogo}
+      logoInputRef={logoInputRef}
+      logoName={logo.name}
+      logoPreviewUrl={logo.previewUrl}
+      setState={setState}
+      state={state}
+      onPickCenterImage={(file) => void pickCenterImage(file)}
+      onPickLogo={(file) => void pickLogo(file)}
+      onRemoveCenterImage={removeCenterImage}
+      onRemoveLogo={removeLogo}
+    />
+  );
+
+  const previewContent = (
+    <PreviewPanel
+      byteLength={byteLength}
+      generationTimeMs={generationTimeMs}
+      copied={copiedCodeKey === selectedSample.key}
+      error={error}
+      format={outputFormat}
+      isDy={isDy}
+      isRendering={isRendering}
+      previewUrl={previewUrl}
+      scanResult={scanResult}
+      scanTimeMs={scanTimeMs}
+      size={isDy ? state.dySize : state.size}
+      onCopyCode={() => void copySample(selectedSample)}
+      onDownload={downloadPreview}
+      onFormatChange={(format) => setState((current) => ({ ...current, format }))}
+      onScanCurrent={() => void scanCurrent()}
+    />
+  );
+
   return (
-    <section className="mx-auto flex min-w-0 w-full max-w-7xl flex-col gap-5 px-3 py-6 sm:px-6 sm:py-8 lg:px-8">
-      <div className="grid min-w-0 gap-5 lg:grid-cols-[0.96fr_1.04fr] lg:items-start">
-        <Card className="min-w-0 gap-5 border border-border/70 bg-surface/90 p-4 shadow-surface sm:p-5">
-          <Card.Header className="gap-2">
-            <Card.Title className="text-xl">实时配置</Card.Title>
-            <Card.Description>
-              直接调用当前 workspace 的 @ikenxuan/qrcode，调整后即时生成。
-            </Card.Description>
-          </Card.Header>
-
-          <Card.Content>
-            <PlaygroundControls
-              centerImageInputRef={centerInputRef}
-              centerImageName={centerImage.name}
-              centerImagePreviewUrl={centerImage.previewUrl}
-              hasCenterImage={hasCenterImage}
-              hasLogo={hasLogo}
-              logoInputRef={logoInputRef}
-              logoName={logo.name}
-              logoPreviewUrl={logo.previewUrl}
-              setState={setState}
-              state={state}
-              onPickCenterImage={(file) => void pickCenterImage(file)}
-              onPickLogo={(file) => void pickLogo(file)}
-              onRemoveCenterImage={removeCenterImage}
-              onRemoveLogo={removeLogo}
-            />
-          </Card.Content>
-        </Card>
-
-        <aside className="min-w-0 lg:sticky lg:top-24 lg:self-start">
-          <div className="grid min-w-0 gap-5">
-            <PreviewPanel
-              byteLength={byteLength}
-              copied={copiedCodeKey === selectedSample.key}
-              error={error}
-              format={outputFormat}
-              isDy={isDy}
-              isRendering={isRendering}
-              previewUrl={previewUrl}
-              scanResult={scanResult}
-              size={isDy ? state.dySize : state.size}
-              onCopyCode={() => void copySample(selectedSample)}
-              onDownload={downloadPreview}
-              onScanCurrent={() => void scanCurrent()}
-            />
-            <UploadScanPanel
-              details={uploadDetails}
-              fileInputRef={fileInputRef}
-              previewUrl={uploadPreviewUrl}
-              uploadResult={uploadResult}
-              onScanUpload={(file) => void scanUpload(file)}
-            />
+    <section ref={workspaceRef} className="mx-auto w-full max-w-7xl min-w-0 px-4 pb-8 sm:px-6">
+      <Card className="min-w-0 gap-0 overflow-hidden rounded-2xl border border-border/70 bg-surface p-0 shadow-sm" data-workspace-enter>
+        <Card.Header className="grid w-full grid-cols-1 items-center gap-2 border-b border-separator px-3 py-3 sm:flex sm:min-h-16 sm:flex-row sm:flex-wrap sm:justify-between sm:gap-3 sm:px-6 sm:py-3">
+          <div className="flex min-w-0 items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-2"><SlidersHorizontal aria-hidden size={16} className="shrink-0 text-rust" /><Card.Title className="whitespace-nowrap text-sm font-semibold">创作工作台</Card.Title></div>
+            <Button
+              aria-label="打开扫码工具"
+              className="min-h-11 shrink-0 md:hidden"
+              size="sm"
+              variant="tertiary"
+              onPress={() => {
+                setScanMode('camera');
+                setIsScanDialogOpen(true);
+              }}
+            >
+              <ScanLine aria-hidden size={16} />扫一扫
+            </Button>
           </div>
-        </aside>
-      </div>
-
+          <Card.Description className="hidden text-xs sm:block">每一次调整，实时呈现</Card.Description>
+        </Card.Header>
+        <Card.Content className="grid min-w-0 gap-0 p-0">
+          {isWideWorkspace ? (
+            <div className="grid min-w-0 items-stretch lg:grid-cols-[minmax(0,1.12fr)_minmax(0,1fr)]">
+              <div className="min-w-0 p-3 sm:p-7 lg:p-8">{editorControls}</div>
+              <div className="min-w-0 border-t border-separator bg-surface-secondary/45 p-3 sm:p-7 lg:border-l lg:border-t-0 lg:p-8">
+                {previewContent}
+              </div>
+            </div>
+          ) : (
+            <Tabs
+              className="min-w-0 gap-0"
+              selectedKey={mobileView}
+              onSelectionChange={(key) => {
+                if (key === 'edit' || key === 'preview') setMobileView(key);
+              }}
+            >
+              <Tabs.ListContainer className="mx-3 mt-3 rounded-lg bg-surface-secondary p-1 sm:mx-6">
+                <Tabs.List aria-label="工作区视图" className="w-full *:min-h-11 *:min-w-0 *:flex-1 *:rounded-lg *:px-2 *:text-xs *:whitespace-nowrap">
+                  <Tabs.Tab id="edit">编辑<Tabs.Indicator /></Tabs.Tab>
+                  <Tabs.Tab id="preview">预览与下载<Tabs.Indicator /></Tabs.Tab>
+                </Tabs.List>
+              </Tabs.ListContainer>
+              <Tabs.Panel className="min-w-0 p-0 data-[inert=true]:hidden" id="edit" shouldForceMount>
+                <div className="min-w-0 p-3 sm:p-7">
+                  {editorControls}
+                  <Button className="mt-5 min-h-11 w-full" variant="secondary" onPress={() => {
+                    setMobileView('preview');
+                    workspaceRef.current?.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+                  }}>预览与下载<ArrowRight aria-hidden size={16} /></Button>
+                </div>
+              </Tabs.Panel>
+              <Tabs.Panel className="min-w-0 border-t border-separator bg-surface-secondary/45 p-3 data-[inert=true]:hidden sm:p-7" id="preview" shouldForceMount>
+                {previewContent}
+              </Tabs.Panel>
+            </Tabs>
+          )}
+        </Card.Content>
+      </Card>
       <CodeSamplePanel
         copiedKey={copiedCodeKey}
+        encoding={state.encoding}
+        format={outputFormat}
         samples={codeSamples}
         selectedKey={selectedCodeKey}
         onCopy={(sample) => void copySample(sample)}
+        onEncodingChange={(encoding) => setState((current) => ({ ...current, encoding }))}
         onSelect={setSelectedCodeKey}
+      />
+      <footer className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 px-1 pb-16 pt-6 text-xs text-muted sm:pb-8">
+        <span className="font-mono">@ikenxuan/qrcode</span>
+        <span>本地生成 · 开源 · 无需上传</span>
+      </footer>
+      <ScanDialog
+        isOpen={isScanDialogOpen}
+        mode={scanMode}
+        onModeChange={setScanMode}
+        onOpenChange={setIsScanDialogOpen}
+        qr={qr}
+        uploadPanel={
+          <UploadScanPanel
+            details={uploadDetails}
+            fileInputRef={fileInputRef}
+            previewUrl={uploadPreviewUrl}
+            scanTimeMs={uploadScanTimeMs}
+            uploadResult={uploadResult}
+            onScanUpload={(file) => void scanUpload(file)}
+          />
+        }
       />
     </section>
   );

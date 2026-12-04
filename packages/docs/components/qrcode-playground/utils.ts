@@ -41,19 +41,19 @@ export function highlightCode(code: string) {
 
     if (index > lastIndex) tokens.push({ value: code.slice(lastIndex, index) });
 
-    if (value.startsWith('//') || value.startsWith('/*')) tokens.push({ value, className: 'text-[#9b8172]' });
+    if (value.startsWith('//') || value.startsWith('/*')) tokens.push({ value, className: 'text-muted' });
     else if (value.startsWith("'") || value.startsWith('"') || value.startsWith('`')) {
-      tokens.push({ value, className: 'text-[#ffb47f]' });
+      tokens.push({ value, className: 'text-rust' });
     }
-    else if (keywordPattern.test(value)) tokens.push({ value, className: 'text-[#dea584]' });
+    else if (keywordPattern.test(value)) tokens.push({ value, className: 'text-copper' });
     else if (/^(?:Blob|Buffer|QRCodeOptions|GenerateResult|Uint8Array|URL)$/.test(value)) {
-      tokens.push({ value, className: 'text-[#ffd7a8]' });
+      tokens.push({ value, className: 'font-semibold text-foreground' });
     }
     else if (/^(?:generate|generateSvg|scan|fetch|ref|onMounted|onBeforeUnmount|useEffect|useState)$/.test(value)) {
-      tokens.push({ value, className: 'text-[#f6d2b0]' });
+      tokens.push({ value, className: 'text-accent-soft-foreground' });
     }
-    else if (/^\d/.test(value)) tokens.push({ value, className: 'text-[#f7c59f]' });
-    else tokens.push({ value, className: 'text-[#bfa08d]' });
+    else if (/^\d/.test(value)) tokens.push({ value, className: 'text-rust-foreground dark:text-rust' });
+    else tokens.push({ value, className: 'text-muted' });
 
     lastIndex = index + value.length;
   }

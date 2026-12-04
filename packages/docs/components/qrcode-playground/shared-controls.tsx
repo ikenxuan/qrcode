@@ -4,6 +4,8 @@ import { useState, type Key, type ReactNode } from 'react';
 import type { Color, ColorChannel, ColorSpace } from '@heroui/react';
 import {
   Button,
+  Chip,
+  Accordion,
   ColorArea,
   ColorField,
   ColorPicker,
@@ -16,9 +18,10 @@ import {
   NumberField,
   Select,
 } from '@heroui/react';
-import { Shuffle } from 'lucide-react';
+import { ChevronDown, Shuffle, Timer } from 'lucide-react';
 import { colorPresets } from './constants';
 import type { SelectOption } from './types';
+import { formatDuration } from './interaction-utils';
 
 const colorSpaceOptions: Array<{ value: ColorSpace; label: string }> = [
   { value: 'hsl', label: 'HSL' },
@@ -309,11 +312,28 @@ export const ColorPickerControl = ({
   );
 };
 
-export const ResultBlock = ({ label, value }: { label: string; value: string }) => {
+export const ResultBlock = ({
+  label,
+  value,
+  durationMs,
+  durationLabel = '识别耗时',
+}: {
+  label: string;
+  value: string;
+  durationMs?: number | null;
+  durationLabel?: string;
+}) => {
   return (
-    <div className="grid min-w-0 gap-2 rounded-lg border border-border bg-rust-soft/45 p-3">
-      <span className="text-xs font-semibold uppercase text-muted">{label}</span>
-      <output className="break-words font-mono text-sm text-foreground">{value}</output>
+    <div className="grid w-full min-w-0 gap-2 rounded-xl border border-border/60 bg-surface-secondary/50 p-3">
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+        <span className="text-xs font-semibold uppercase text-muted">{label}</span>
+        {typeof durationMs === 'number' ? (
+          <Chip aria-label={durationLabel + ' ' + formatDuration(durationMs)} className="gap-1 font-mono tabular-nums text-[10px]" color="accent" size="sm" variant="soft">
+            <Timer aria-hidden size={12} />{durationLabel} {formatDuration(durationMs)}
+          </Chip>
+        ) : null}
+      </div>
+      <output aria-live="polite" aria-atomic="true" className="max-h-48 overflow-auto whitespace-pre-wrap font-mono text-sm leading-6 text-foreground [overflow-wrap:anywhere]">{value}</output>
     </div>
   );
 };
@@ -328,21 +348,22 @@ export const FieldSection = ({
   description?: string;
   icon?: ReactNode;
   children: ReactNode;
-}) => {
-  return (
-    <section className="grid min-w-0 gap-4 rounded-xl border border-border/70 bg-rust-soft/25 p-4 sm:p-5">
-      <div className="flex min-w-0 items-start gap-3">
-        {icon ? (
-          <span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg bg-rust-soft/80 text-rust">
-            {icon}
-          </span>
-        ) : null}
-        <div className="grid min-w-0 gap-1">
-          <Label className="text-sm font-semibold text-foreground">{title}</Label>
-          {description ? <Description className="text-xs leading-5">{description}</Description> : null}
-        </div>
-      </div>
-      {children}
-    </section>
-  );
-};
+}) => (
+  <Accordion className="w-full" hideSeparator>
+    <Accordion.Item>
+      <Accordion.Heading>
+        <Accordion.Trigger className="min-h-12 gap-3 rounded-lg px-2 py-3 text-left hover:bg-surface-secondary/70">
+          {icon ? <span className="shrink-0 text-muted">{icon}</span> : null}
+          <span className="text-sm font-medium text-foreground">{title}</span>
+          <Accordion.Indicator><ChevronDown aria-hidden className="size-4 text-muted" /></Accordion.Indicator>
+        </Accordion.Trigger>
+      </Accordion.Heading>
+      <Accordion.Panel>
+        <Accordion.Body className="grid min-w-0 gap-4 px-2 pb-5 pt-2">
+          {description ? <p className="text-xs leading-5 text-muted">{description}</p> : null}
+          {children}
+        </Accordion.Body>
+      </Accordion.Panel>
+    </Accordion.Item>
+  </Accordion>
+);

@@ -1,15 +1,18 @@
 'use client';
 
-import { useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
+import type { Dispatch, RefObject, SetStateAction } from 'react';
 import {
   Button,
   Checkbox,
   CheckboxGroup,
   Description,
+  FieldError,
   Form,
   Label,
   TextArea,
   TextField,
+  ToggleButton,
+  ToggleButtonGroup,
 } from '@heroui/react';
 import {
   Boxes,
@@ -21,13 +24,12 @@ import {
   PaintBucket,
   QrCode,
   RotateCcw,
-  SlidersHorizontal,
   Sparkles,
-  Type,
+  Trash2,
+  Upload,
 } from 'lucide-react';
-import { FiTrash2, FiUpload } from 'react-icons/fi';
+
 import {
-  codeTypes,
   cornerDotTypes,
   cornerSquareTypes,
   dotTypes,
@@ -36,14 +38,14 @@ import {
   dyFrameStyles,
   dyModuleStyles,
   dyPresetOptions,
-  encodings,
   fallbackContent,
-  formats,
   presetOptions,
   qrDefaults,
   shapeTypes,
 } from './constants';
 import { ColorPickerControl, FieldSection, NumberSetting, OptionSelect } from './shared-controls';
+import { PresetPicker } from './preset-picker';
+import { findMatchingPreset } from './preset-picker-utils';
 import type { CodeType, DyPresetKey, PlaygroundState, PresetKey } from './types';
 
 type FeatureKey =
@@ -97,7 +99,7 @@ function UploadedImageRow({
         />
       ) : null}
       <Button className="w-full sm:w-auto" variant="secondary" onPress={onPick}>
-        <FiUpload aria-hidden />
+        <Upload aria-hidden />
         {hasImage ? changeLabel : selectLabel}
       </Button>
       {hasImage ? (
@@ -106,7 +108,7 @@ function UploadedImageRow({
             {imageName}
           </span>
           <Button className="w-full sm:w-auto" size="sm" variant="ghost" onPress={onRemove}>
-            <FiTrash2 aria-hidden />
+            <Trash2 aria-hidden />
             {removeLabel}
           </Button>
         </>
@@ -146,10 +148,6 @@ export function PlaygroundControls({
   onPickCenterImage: (file: File | undefined) => void;
   onRemoveCenterImage: () => void;
 }) {
-  const [presetKey, setPresetKey] = useState<PresetKey>('rust');
-  const [dyPresetKey, setDyPresetKey] = useState<DyPresetKey>('official');
-  const selectedPreset = presetOptions.find((preset) => preset.value === presetKey);
-  const selectedDyPreset = dyPresetOptions.find((preset) => preset.value === dyPresetKey);
   const selectedFrameStyle = dyFrameStyles.find((style) => style.value === state.dyFrameStyle);
   const frameHasEnds = state.dyFrameStyle !== 'dots' && state.dyFrameStyle !== 'orbit';
   const frameUsesCount = (
@@ -180,21 +178,13 @@ export function PlaygroundControls({
   }
 
   function resetCurrentDefaults() {
-    if (isDy) {
-      patchState({ ...dyDefaults });
-      setDyPresetKey('official');
-      return;
-    }
-
-    patchState({ ...qrDefaults });
-    setPresetKey('rust');
+    patchState(isDy ? dyDefaults : qrDefaults);
   }
 
   function applyDyPreset(nextPreset: DyPresetKey) {
     const preset = dyPresetOptions.find((item) => item.value === nextPreset);
     if (!preset) return;
 
-    setDyPresetKey(nextPreset);
     setState((current) => ({ ...current, ...preset.style }));
   }
 
@@ -202,7 +192,6 @@ export function PlaygroundControls({
     const preset = presetOptions.find((item) => item.value === nextPreset);
     if (!preset) return;
 
-    setPresetKey(nextPreset);
     setState((current) => ({ ...current, ...preset.style }));
   }
 
@@ -221,20 +210,7 @@ export function PlaygroundControls({
   }
 
   return (
-    <Form className="grid min-w-0 gap-5" onSubmit={(event) => event.preventDefault()}>
-      <div className="flex min-w-0 items-center justify-between gap-3">
-        <div className="grid min-w-0 gap-0.5">
-          <span className="text-sm font-semibold text-foreground">外观配置</span>
-          <span className="text-xs text-muted">
-            {isDy ? '抖音码外观' : '标准二维码外观'} · 不影响内容与输出
-          </span>
-        </div>
-        <Button className="shrink-0" size="sm" variant="ghost" onPress={resetCurrentDefaults}>
-          <RotateCcw aria-hidden />
-          恢复默认
-        </Button>
-      </div>
-
+    <Form className="grid min-w-0 gap-6 sm:gap-8" onSubmit={(event) => event.preventDefault()}>
       <input
         ref={logoInputRef}
         className="hidden"
@@ -256,89 +232,81 @@ export function PlaygroundControls({
         }}
       />
 
-      <FieldSection
-        description="标准二维码支持完整样式系统；抖音码复刻官方默认版式，支持透明背景与多种输出格式。"
-        icon={<QrCode aria-hidden className="size-4" />}
-        title="码类型"
-      >
-        <OptionSelect
-          label="生成类型"
-          options={codeTypes}
-          value={state.codeType}
-          onChange={updateCodeType}
-        />
-      </FieldSection>
-
-      <FieldSection
-        description={
-          isDy
-            ? '抖音码最多承载 51 字节 UTF-8 文本（约 17 个汉字）。38 字节以内使用四环版式，更长时自动改用五环。'
-            : '输入要编码的文本或链接。'
-        }
-        icon={<Type aria-hidden className="size-4" />}
-        title="内容"
-      >
-        <TextField
-          fullWidth
-          name="content"
-          value={state.content}
-          onChange={(content) => patchState({ content })}
-        >
-          <Label>{isDy ? '抖音码内容' : '二维码内容'}</Label>
-          <TextArea rows={4} />
-          <Description className={overDyLimit ? 'text-red-600 dark:text-red-400' : undefined}>
-            {isDy
-              ? `${contentBytes} / 51 字节${overDyLimit ? ' · 已超出上限' : ''}`
-              : `${state.content.length.toLocaleString()} 个字符`}
-          </Description>
-        </TextField>
-      </FieldSection>
-
-      <FieldSection
-        description={
-          isDy
-            ? '支持 PNG、WebP、JPEG 与 SVG；JPEG 不支持透明，透明区域会填充白色。'
-            : '决定最终产物是位图还是矢量，以及 API 返回的数据形态。'
-        }
-        icon={<SlidersHorizontal aria-hidden className="size-4" />}
-        title="输出"
-      >
-        <div className="grid min-w-0 gap-4 sm:grid-cols-2">
-          <OptionSelect
-            label="输出格式"
-            options={formats}
-            value={state.format}
-            onChange={(format) => patchState({ format })}
-          />
-          <OptionSelect
-            label="输出编码"
-            options={encodings}
-            value={state.encoding}
-            onChange={(encoding) => patchState({ encoding })}
-          />
+      <section className="grid min-w-0 gap-4">
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
+          <h2 className="flex items-center gap-2.5 text-sm font-semibold"><span className="font-mono text-xs text-rust">01</span>填写内容</h2>
+          <span className="text-xs text-muted">链接或文本，均可生成</span>
         </div>
-      </FieldSection>
+        <ToggleButtonGroup
+          aria-label="二维码类型"
+          fullWidth
+          isDetached
+          className="w-full rounded-xl bg-surface-secondary p-1"
+          selectedKeys={new Set([state.codeType])}
+          selectionMode="single"
+          onSelectionChange={(keys) => {
+            const selected = [...keys][0];
+            if (selected) updateCodeType(selected as CodeType);
+          }}
+        >
+          {([
+            ['qrcode', '标准二维码', QrCode],
+            ['dy', '抖音码', CircleDashed],
+          ] as const).map(([value, label, Icon]) => (
+            <ToggleButton
+              key={value}
+              className="min-h-11 min-w-0 flex-1 justify-center gap-2 px-2 text-xs data-[selected=true]:bg-surface data-[selected=true]:font-semibold data-[selected=true]:text-foreground data-[selected=true]:shadow-sm sm:text-sm"
+              id={value}
+              variant="ghost"
+            >
+              <Icon aria-hidden="true" size={16} />{label}
+            </ToggleButton>
+          ))}
+        </ToggleButtonGroup>
+        <TextField className="grid min-w-0 gap-1.5" fullWidth isInvalid={overDyLimit} name="content" value={state.content} onChange={(content) => patchState({ content })}>
+          <Label className="text-sm font-medium">{isDy ? '抖音码内容' : '二维码内容'}</Label>
+          <TextArea aria-describedby="content-hint" className="min-h-24 resize-y text-base leading-7 sm:min-h-28 sm:text-sm" placeholder="输入链接或想分享的文字…" rows={3} spellCheck={false} />
+          <Description className="mt-1 flex flex-wrap items-start justify-between gap-x-3 gap-y-1 text-xs leading-5" id="content-hint">
+            <span>{isDy ? '最多 51 字节，约 17 个汉字' : '内容仅在本机处理'}</span>
+            <span className="font-mono tabular-nums">{isDy ? `${contentBytes} / 51 字节` : `${state.content.length.toLocaleString()} 字符`}</span>
+          </Description>
+          {overDyLimit ? <FieldError className="text-xs">内容超出抖音码的 51 字节上限，请缩短后重试。</FieldError> : null}
+        </TextField>
+      </section>
 
+      <section className="grid min-w-0 gap-4">
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
+          <h2 className="flex items-center gap-2.5 text-sm font-semibold"><span className="font-mono text-xs text-rust">02</span>选择风格</h2>
+          <Button className="min-h-10 text-muted" size="sm" variant="ghost" onPress={resetCurrentDefaults}>
+            <RotateCcw aria-hidden size={13} />重置外观
+          </Button>
+        </div>
+        {isDy ? (
+          <PresetPicker
+            key="douyin"
+            circular
+            options={dyPresetOptions.map((preset) => ({ ...preset, foreground: preset.style.dyDarkColor, background: preset.style.dyLightColor, accent: preset.style.dyDarkColor }))}
+            value={findMatchingPreset(dyPresetOptions, state)?.value}
+            onChange={applyDyPreset}
+          />
+        ) : (
+          <PresetPicker
+            key="qrcode"
+            options={presetOptions.map((preset) => ({ ...preset, foreground: preset.style.dotColor, background: preset.style.backgroundColor, accent: preset.style.useDotGradient ? preset.style.dotGradientTo : preset.style.cornerSquareColor }))}
+            value={findMatchingPreset(presetOptions, state)?.value}
+            onChange={applyPreset}
+          />
+        )}
+      </section>
+
+      <section className="grid min-w-0 gap-2 border-t border-separator pt-5" aria-label="自定义细节">
+        <div className="flex min-h-10 items-center gap-2 text-muted">
+          <Sparkles aria-hidden size={15} />
+          <h2 className="text-sm font-medium text-foreground">自定义细节</h2>
+          <span className="ml-auto text-xs">按需展开</span>
+        </div>
       {isDy ? (
         <>
-          <FieldSection
-            description="10 套抖音码外观方案，只覆盖视觉配置；内容、输出格式与图片保持不变。"
-            icon={<Sparkles aria-hidden className="size-4" />}
-            title="风格预设"
-          >
-            <div className="grid min-w-0 gap-2">
-              <OptionSelect
-                label="预设方案"
-                options={dyPresetOptions}
-                value={dyPresetKey}
-                onChange={applyDyPreset}
-              />
-              <p className="min-w-0 text-xs leading-5 text-muted">
-                {selectedDyPreset?.description ?? '选择一套预设快速开始。'}
-              </p>
-            </div>
-          </FieldSection>
-
           <FieldSection
             description="官方默认：深墨前景、纯白背景、圆角数据模块，外圈四段装饰弧与中心播放图标。"
             icon={<Grid3x3 aria-hidden className="size-4" />}
@@ -566,24 +534,6 @@ export function PlaygroundControls({
       ) : (
         <>
           <FieldSection
-            description="20 套完整视觉方案，只覆盖外观配置；内容与输出格式保持不变，套用后仍可继续微调。"
-            icon={<Sparkles aria-hidden className="size-4" />}
-            title="风格预设"
-          >
-            <div className="grid min-w-0 gap-2">
-              <OptionSelect
-                label="预设方案"
-                options={presetOptions}
-                value={presetKey}
-                onChange={applyPreset}
-              />
-              <p className="min-w-0 text-xs leading-5 text-muted">
-                {selectedPreset?.description ?? '选择一套预设快速开始。'}
-              </p>
-            </div>
-          </FieldSection>
-
-          <FieldSection
             description="控制外轮廓、点阵风格、画布尺寸和留白。"
             icon={<Boxes aria-hidden className="size-4" />}
             title="外观与尺寸"
@@ -644,7 +594,7 @@ export function PlaygroundControls({
                     </Checkbox.Control>
                     点阵渐变
                   </Checkbox.Content>
-                  <Description>dotsOptions.gradient</Description>
+                  <Description>让点阵呈现双色过渡</Description>
                 </Checkbox>
                 <Checkbox value="corner-square-gradient">
                   <Checkbox.Content>
@@ -653,7 +603,7 @@ export function PlaygroundControls({
                     </Checkbox.Control>
                     外框渐变
                   </Checkbox.Content>
-                  <Description>cornersSquareOptions.gradient</Description>
+                  <Description>为定位角外框添加渐变</Description>
                 </Checkbox>
                 <Checkbox value="corner-dot-gradient">
                   <Checkbox.Content>
@@ -662,7 +612,7 @@ export function PlaygroundControls({
                     </Checkbox.Control>
                     内点渐变
                   </Checkbox.Content>
-                  <Description>cornersDotOptions.gradient</Description>
+                  <Description>为定位角中心添加渐变</Description>
                 </Checkbox>
                 <Checkbox isDisabled={state.transparentBackground} value="background-gradient">
                   <Checkbox.Content>
@@ -671,7 +621,7 @@ export function PlaygroundControls({
                     </Checkbox.Control>
                     背景渐变
                   </Checkbox.Content>
-                  <Description>backgroundOptions.gradient</Description>
+                  <Description>为画布添加双色渐变</Description>
                 </Checkbox>
                 <Checkbox value="transparent-background">
                   <Checkbox.Content>
@@ -680,7 +630,7 @@ export function PlaygroundControls({
                     </Checkbox.Control>
                     透明背景
                   </Checkbox.Content>
-                  <Description>backgroundOptions.transparent</Description>
+                  <Description>适合叠放在海报或底图上</Description>
                 </Checkbox>
                 <Checkbox value="circle-shape">
                   <Checkbox.Content>
@@ -689,7 +639,7 @@ export function PlaygroundControls({
                     </Checkbox.Control>
                     圆形轮廓
                   </Checkbox.Content>
-                  <Description>shape: circle</Description>
+                  <Description>将外轮廓裁切为圆形</Description>
                 </Checkbox>
               </div>
             </CheckboxGroup>
@@ -780,7 +730,7 @@ export function PlaygroundControls({
           </FieldSection>
 
           <FieldSection
-            description="嵌入 PNG / JPEG / WebP 图片，并同步 imageOptions 的占比、留白、圆角和挖空点阵配置。"
+            description="添加品牌图片，自由调整占比、留白与圆角。"
             icon={<ImagePlus aria-hidden className="size-4" />}
             title="中心 Logo"
           >
@@ -833,13 +783,14 @@ export function PlaygroundControls({
                     </Checkbox.Control>
                     挖空 Logo 下方点阵
                   </Checkbox.Content>
-                  <Description>imageOptions.hideBackgroundDots</Description>
+                  <Description>保持 Logo 区域清晰</Description>
                 </Checkbox>
               </div>
             ) : null}
           </FieldSection>
         </>
       )}
+      </section>
     </Form>
   );
 }
