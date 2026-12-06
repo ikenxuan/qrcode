@@ -5,6 +5,8 @@ import type {
   CornerSquareType,
   DotType,
   DyFrameStyle,
+  DyFinderStyle,
+  DyFinderDotStyle,
   DyModuleStyle,
   DyPresetKey,
   DyPresetOption,
@@ -56,7 +58,7 @@ const presetDefaults: PresetStyle = {
 export const qrDefaults: PresetStyle = presetDefaults;
 
 /** 抖音码的官方默认外观。 */
-export const dyDefaults = {
+export const dyDefaults: DyPresetStyle = {
   dySize: 432,
   dyMargin: 16,
   dyDarkColor: '#161823',
@@ -64,12 +66,35 @@ export const dyDefaults = {
   dyTransparent: false,
   dyModuleStyle: 'rounded' as DyModuleStyle,
   dyModuleRadius: 1.2,
+  dyModuleScale: 1,
+  dyModuleGap: 0.18,
+  dyUseModuleColor: false,
+  dyModuleColor: '#1e3a8a',
+  dyUseModuleGradient: false,
+  dyModuleGradientTo: '#6b215c',
+  dyFinderStyle: 'ring',
+  dyFinderWidth: 4,
+  dyFinderRadius: 5,
+  dyUseFinderColor: false,
+  dyFinderColor: '#1e3a8a',
+  dyFinderDotStyle: 'circle',
+  dyFinderDotRadius: 3,
+  dyUseFinderDotColor: false,
+  dyFinderDotColor: '#6b215c',
+  dyUseCenterColor: false,
+  dyCenterColor: '#1e3a8a',
+  dyUseLogoColor: false,
+  dyLogoColor: '#fff7ed',
   dyFrame: true,
   dyFrameStyle: 'arcs' as DyFrameStyle,
   dyFrameWidth: 9,
   dyFrameRadius: 0,
   dyFrameSpan: 64,
   dyFrameCount: 24,
+  dyFrameRotation: 0,
+  dyFrameGap: 1,
+  dyUseFrameColor: false,
+  dyFrameColor: '#1e3a8a',
   dyLogo: true,
   dyBadge: true,
   dyBadgeRadius: 21,
@@ -85,21 +110,7 @@ const createDyPreset = (
   label,
   description,
   style: {
-    dySize: dyDefaults.dySize,
-    dyMargin: dyDefaults.dyMargin,
-    dyDarkColor: dyDefaults.dyDarkColor,
-    dyLightColor: dyDefaults.dyLightColor,
-    dyTransparent: dyDefaults.dyTransparent,
-    dyModuleStyle: dyDefaults.dyModuleStyle,
-    dyModuleRadius: dyDefaults.dyModuleRadius,
-    dyFrame: dyDefaults.dyFrame,
-    dyFrameStyle: dyDefaults.dyFrameStyle,
-    dyFrameWidth: dyDefaults.dyFrameWidth,
-    dyFrameRadius: dyDefaults.dyFrameRadius,
-    dyFrameSpan: dyDefaults.dyFrameSpan,
-    dyFrameCount: dyDefaults.dyFrameCount,
-    dyLogo: dyDefaults.dyLogo,
-    dyBadgeRadius: dyDefaults.dyBadgeRadius,
+    ...dyDefaults,
     ...overrides,
   },
 });
@@ -174,6 +185,52 @@ export const dyPresetOptions: DyPresetOption[] = [
     dyModuleRadius: 0,
     dyFrame: false,
     dyLogo: false,
+  }),
+  createDyPreset('pearl', '珍珠细环', '串珠码点与细环圆点外圈，深玫红配暖白背景。', {
+    dyDarkColor: '#702448', dyLightColor: '#fff7fa', dyModuleStyle: 'beads',
+    dyFrameStyle: 'dotted-ring', dyFrameWidth: 10, dyFrameCount: 36,
+  }),
+  createDyPreset('diamond-cut', '菱钻切面', '菱形码点、定位框与外圈，统一的几何切面。', {
+    dyDarkColor: '#30366f', dyLightColor: '#f5f5ff', dyModuleStyle: 'diamond',
+    dyFinderStyle: 'diamond', dyFinderDotStyle: 'diamond', dyFrameStyle: 'diamonds', dyFrameCount: 32,
+  }),
+  createDyPreset('petal', '花瓣圆点', '独立圆点与花瓣外圈，圆角定位框配梅紫前景。', {
+    dyDarkColor: '#672453', dyLightColor: '#fff7fc', dyModuleStyle: 'dots',
+    dyFinderStyle: 'rounded', dyFrameStyle: 'petals', dyFrameCount: 36, dyFrameWidth: 10,
+  }),
+  createDyPreset('ripple', '海蓝涟漪', '胶囊码点、六边形定位框与连续波浪外圈。', {
+    dyDarkColor: '#164d68', dyLightColor: '#f1fbff', dyModuleStyle: 'pill',
+    dyFinderStyle: 'hexagon', dyFrameStyle: 'wave', dyFrameCount: 20, dyFrameWidth: 10,
+  }),
+  createDyPreset('woven', '靛蓝编织', '径向短柱配双线编织外圈，定位点采用圆角框和方心。', {
+    dyDarkColor: '#34336b', dyLightColor: '#f8f7ff', dyModuleStyle: 'radial',
+    dyFinderStyle: 'rounded', dyFinderDotStyle: 'square', dyFrameStyle: 'braid', dyFrameCount: 16,
+    dyFrameWidth: 12,
+  }),
+  createDyPreset('radar', '雷达刻度', '直角码点、方框方心与长短刻度，深青色仪表风格。', {
+    dyDarkColor: '#164b42', dyLightColor: '#f0fdf8', dyModuleStyle: 'square',
+    dyFinderStyle: 'square', dyFinderDotStyle: 'square', dyFrameStyle: 'radar', dyFrameCount: 48,
+    dyFrameWidth: 11,
+  }),
+  createDyPreset('halo', '双色星轨', '蓝紫渐变圆点、独立定位点颜色与双轨圆点外圈。', {
+    dyDarkColor: '#23376d', dyLightColor: '#f8faff', dyModuleStyle: 'dots',
+    dyUseModuleGradient: true, dyModuleGradientTo: '#682450', dyFinderDotStyle: 'diamond',
+    dyUseFinderDotColor: true, dyFinderDotColor: '#682450', dyFrameStyle: 'orbit', dyFrameCount: 32,
+  }),
+  createDyPreset('mosaic', '几何拼接', '径向短柱、六边形方心与紧凑分段外圈。', {
+    dyDarkColor: '#64402c', dyLightColor: '#fffbf4', dyModuleStyle: 'radial',
+    dyFinderStyle: 'hexagon', dyFinderDotStyle: 'square', dyFrameStyle: 'segments',
+    dyFrameCount: 28, dyFrameRadius: 2,
+  }),
+  createDyPreset('jade', '翡翠齿轮', '串珠码点、圆角菱心与齿轮外圈，采用墨绿配色。', {
+    dyDarkColor: '#155044', dyLightColor: '#f2fff9', dyModuleStyle: 'beads',
+    dyFinderStyle: 'rounded', dyFinderDotStyle: 'diamond', dyFrameStyle: 'gear',
+    dyFrameWidth: 11, dyFrameRadius: 2, dyFrameCount: 32,
+  }),
+  createDyPreset('blueprint', '蓝图节拍', '菱形码点配菱框方心，长短弧与分区蓝色形成节奏。', {
+    dyDarkColor: '#1f3a67', dyLightColor: '#f4f9ff', dyModuleStyle: 'diamond',
+    dyFinderStyle: 'diamond', dyFinderDotStyle: 'square', dyFrameStyle: 'spark', dyFrameCount: 32,
+    dyUseFrameColor: true, dyFrameColor: '#36466c', dyFrameRadius: 2,
   }),
 ];
 
@@ -451,9 +508,24 @@ export const dotTypes: Array<SelectOption<DotType>> = [
 ];
 
 export const dyModuleStyles: Array<SelectOption<DyModuleStyle>> = [
-  { label: 'Rounded', value: 'rounded', description: '官方默认，环形扇区带 1.2 单位圆角。' },
-  { label: 'Square', value: 'square', description: '直角环形扇区，边缘更硬朗。' },
-  { label: 'Pill', value: 'pill', description: '最大圆角，接近胶囊形。' },
+  { label: '圆角弧条', value: 'rounded', description: '官方默认，相邻码点合并为圆角弧条。' },
+  { label: '直角弧条', value: 'square', description: '直角环形扇区，边缘更硬朗。' },
+  { label: '胶囊弧条', value: 'pill', description: '最大圆角，接近胶囊形。' },
+  { label: '独立圆点', value: 'dots', description: '逐点绘制椭圆，码点之间保留间隔。' },
+  { label: '菱形码点', value: 'diamond', description: '每个码点沿圆周旋转，形成菱形切面。' },
+  { label: '径向短柱', value: 'radial', description: '逐点绘制径向短柱，呈现精密刻度感。' },
+  { label: '串珠弧条', value: 'beads', description: '椭圆码点由细弧连接，像环绕排列的串珠。' },
+];
+
+export const dyFinderStyles: Array<SelectOption<DyFinderStyle>> = [
+  { label: '圆环', value: 'ring' }, { label: '圆角方框', value: 'rounded' },
+  { label: '方框', value: 'square' }, { label: '菱形框', value: 'diamond' },
+  { label: '六边形框', value: 'hexagon' },
+];
+
+export const dyFinderDotStyles: Array<SelectOption<DyFinderDotStyle>> = [
+  { label: '圆心', value: 'circle' }, { label: '方心', value: 'square' },
+  { label: '菱心', value: 'diamond' },
 ];
 
 export const dyFrameStyles: Array<SelectOption<DyFrameStyle>> = [
@@ -467,6 +539,12 @@ export const dyFrameStyles: Array<SelectOption<DyFrameStyle>> = [
   { label: '长短弧', value: 'spark', description: '长短弧交替排列，节奏感更强。' },
   { label: '双轨圆点', value: 'orbit', description: '内外两圈错位圆点，像行星轨道。' },
   { label: '齿轮环', value: 'gear', description: '细圆环配内侧轮齿，机械感最强。' },
+  { label: '花瓣环', value: 'petals', description: '径向椭圆花瓣，疏密随数量调整。' },
+  { label: '菱形串', value: 'diamonds', description: '独立菱形沿圆周排列。' },
+  { label: '波浪环', value: 'wave', description: '连续起伏的曲线，数量控制波峰。' },
+  { label: '编织环', value: 'braid', description: '两条波浪线交织成环。' },
+  { label: '雷达刻度', value: 'radar', description: '细圆环搭配长短径向刻度。' },
+  { label: '细环圆点', value: 'dotted-ring', description: '外侧细圆环搭配内侧圆点。' },
 ];
 
 export const cornerSquareTypes: Array<SelectOption<CornerSquareType>> = [

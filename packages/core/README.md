@@ -71,13 +71,16 @@ QR 扫描采用候选检测后逐个解码，并对低对比度、反色输入�
 | `format` | `OutputFormat` | 输出格式，默认 `'png'` |
 | `encoding` | `'binary' \| 'base64'` | 编码方式，默认 `'binary'` |
 
-默认布局使用 RS(52,40)，UTF-8 文本最多 **38 字节**。生成的图片可以直接被 `scan`
+默认四环布局使用 RS(52,40)，UTF-8 文本最多 **38 字节**；更长的文本自动使用五环，最多 **51 字节**。生成的图片可以直接被 `scan`
 解回原文；右上角 315° 的图片槽位默认留空，传入 `badgeImage` 后自动裁成圆形。
 `transparent` 在 PNG / WebP / SVG 中保留透明通道，JPEG 会填充白色。
 外圈位于数据环之外，可以用 `frameStyle` 换成 `arcs`、`ring`、`dashes`、`dots`、
-`ticks`、`double`、`segments`、`spark`、`orbit` 或 `gear`，并用 `frameWidth` /
-`frameRadius` / `frameSpan` / `frameCount` 继续调整；圆环类样式会在定位环和右上角
+`ticks`、`double`、`segments`、`spark`、`orbit`、`gear`、`petals`、`diamonds`、`wave`、
+`braid`、`radar` 或 `dotted-ring`，并用 `frameWidth` / `frameRadius` / `frameSpan` /
+`frameCount` / `frameRotation` / `frameGap` 继续调整；外圈会在定位环和右上角
 图片处自动断开。`centerImage` 可以用图片覆盖整个中心圆盘并替代播放图标。
+`moduleStyle` 提供 7 种码点形状，可单独调整粗细和间距；`finderStyle` 与
+`finderDotStyle` 分别控制定位外框与中心点，支持 15 种组合。
 需要 SVG 字符串时使用 `generateDySvg(options)`。
 
 ```ts
@@ -86,17 +89,31 @@ const png = await generateDy({
   size: 400,
   darkColor: '#161823',
   transparent: false,
-  moduleStyle: 'rounded',
-  moduleRadius: 1.2,
-  frameStyle: 'dashes',
-  frameWidth: 8,
-  frameRadius: 2,
-  frameCount: 28,
+  moduleStyle: 'beads',
+  moduleScale: 1.05,
+  moduleGap: 0.22,
+  moduleGradient: { colorFrom: '#23376d', colorTo: '#682450' },
+  finderStyle: 'rounded',
+  finderWidth: 3.5,
+  finderRadius: 5,
+  finderDotStyle: 'diamond',
+  finderDotColor: '#682450',
+  frameStyle: 'braid',
+  frameWidth: 12,
+  frameCount: 16,
+  frameRotation: 12,
+  frameGap: 2,
   badgeRadius: 21,
 }, 'png')
 
 const svg = await generateDySvg({ data: 'https://bing.com' })
 ```
+
+`moduleColor`、`finderColor`、`frameColor`、`centerColor` 默认继承 `darkColor`；
+`finderDotColor` 默认继承 `finderColor`，`logoColor` 默认继承 `lightColor`。
+`moduleGradient` 优先于 `moduleColor`，提供从画布左上到右下的双色渐变。
+
+20 套预设和实际生成的扫码示例见[项目 README 样式图库](https://github.com/ikenxuan/qrcode#抖音码)。
 
 ### `scan(imageData)`
 
@@ -181,27 +198,43 @@ interface QRCodeOptions {
 
 ```ts
 interface DyCodeOptions {
-  data: string                // 编码内容，UTF-8 最多 38 字节
+  data: string                // 编码内容，UTF-8 最多 51 字节
   size?: number               // 输出边长（像素），提供后反推 scale
   scale?: number              // 每个设计单位的像素数，默认 1.833
   margin?: number             // 图片边距，默认 16
   darkColor?: string          // 前景色，默认 #161823
   lightColor?: string         // 背景色，默认 #ffffff
   transparent?: boolean       // 透明背景，默认 false
-  moduleStyle?: DyModuleStyle // 'rounded' | 'square' | 'pill'
+  moduleStyle?: DyModuleStyle // 7 种样式，见下方可选值
   moduleRadius?: number       // rounded 圆角半径，默认 1.2
+  moduleScale?: number        // 径向粗细倍率，默认 1，范围 0.85..1.15
+  moduleGap?: number          // 两端角向留白，默认 0.18°，范围 0..0.45
+  moduleColor?: string        // 码点颜色，默认继承 darkColor
+  moduleGradient?: Gradient   // 码点双色渐变，优先于 moduleColor
+  finderStyle?: DyFinderStyle // 定位外框，默认 ring
+  finderWidth?: number        // 定位外框宽度，默认 4，范围 2.5..4.5
+  finderRadius?: number       // rounded 外框圆角，默认 5，范围 0..9
+  finderColor?: string        // 定位外框颜色，默认继承 darkColor
+  finderDotStyle?: DyFinderDotStyle // 定位中心点，默认 circle
+  finderDotRadius?: number    // 中心点半径，默认 3，范围 2..3.5
+  finderDotColor?: string     // 中心点颜色，默认继承 finderColor
+  centerColor?: string        // 中心圆盘颜色，默认继承 darkColor
+  logoColor?: string          // 播放图标颜色，默认继承 lightColor
   frame?: boolean             // 外圈装饰，默认 true
-  frameStyle?: DyFrameStyle   // 'arcs' | 'ring' | 'dashes' | 'dots' | 'ticks' | 'double' | 'segments' | 'spark' | 'orbit' | 'gear'
+  frameStyle?: DyFrameStyle   // 16 种样式，见下方可选值
   frameWidth?: number         // 外圈径向宽度，默认 9，范围 1..16
   frameRadius?: number        // 外圈端点圆角，默认 0
   frameSpan?: number          // arcs 单段角度，默认 64，范围 4..120
-  frameCount?: number         // dashes/dots/ticks 数量，默认 24，范围 4..120
+  frameCount?: number         // 分段数量或波峰数，默认 24，范围 4..120
+  frameRotation?: number      // 外圈旋转角度，默认 0，任意有限数
+  frameGap?: number           // 定位点与图片的额外避让角度，默认 1，范围 0..5
+  frameColor?: string         // 外圈颜色，默认继承 darkColor
   logo?: boolean              // 中心播放图标，默认 true
   centerImage?: Uint8Array    // 覆盖中心圆盘的图片，提供后替代播放图标
   badge?: boolean             // 右上角图片槽位，默认 true
   badgeRadius?: number        // 右上角图片半径，默认 21
   badgeImage?: Uint8Array     // 右上角圆形图片
-  formatCode?: number         // 格式码 1..6，默认 5
+  formatCode?: number         // 4/5/6 对应三/四/五环，默认按文本长度自动选择
   param?: number              // 参数 0..63，默认 20（掩码 4）
   fieldXor?: boolean          // 参数字段异或形式，默认 true
 }
@@ -218,8 +251,10 @@ interface DyCodeOptions {
 | CornerSquareType | `'square'`, `'dot'`, `'extra-rounded'` |
 | CornerDotType | `'square'`, `'dot'` |
 | ShapeType | `'square'`, `'circle'` |
-| DyModuleStyle | `'rounded'`, `'square'`, `'pill'` |
-| DyFrameStyle | `'arcs'`, `'ring'`, `'dashes'`, `'dots'`, `'ticks'`, `'double'`, `'segments'`, `'spark'`, `'orbit'`, `'gear'` |
+| DyModuleStyle | `'rounded'`, `'square'`, `'pill'`, `'dots'`, `'diamond'`, `'radial'`, `'beads'` |
+| DyFinderStyle | `'ring'`, `'rounded'`, `'square'`, `'diamond'`, `'hexagon'` |
+| DyFinderDotStyle | `'circle'`, `'square'`, `'diamond'` |
+| DyFrameStyle | `'arcs'`, `'ring'`, `'dashes'`, `'dots'`, `'ticks'`, `'double'`, `'segments'`, `'spark'`, `'orbit'`, `'gear'`, `'petals'`, `'diamonds'`, `'wave'`, `'braid'`, `'radar'`, `'dotted-ring'` |
 
 也可以使用常量对象：`DotType.Rounded`、`OutputFormat.Png` 等。
 

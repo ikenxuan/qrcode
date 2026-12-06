@@ -68,8 +68,34 @@ export const DyModuleStyle = {
   Square: 'square',
   /** 胶囊形环形扇区 */
   Pill: 'pill',
+  /** 独立椭圆码点 */
+  Dots: 'dots',
+  /** 独立菱形码点 */
+  Diamond: 'diamond',
+  /** 径向短柱 */
+  Radial: 'radial',
+  /** 细弧连接的串珠 */
+  Beads: 'beads',
 } as const
 export type DyModuleStyle = (typeof DyModuleStyle)[keyof typeof DyModuleStyle]
+
+/** 抖音码定位标记的外框形状 */
+export const DyFinderStyle = {
+  Ring: 'ring',
+  Rounded: 'rounded',
+  Square: 'square',
+  Diamond: 'diamond',
+  Hexagon: 'hexagon',
+} as const
+export type DyFinderStyle = (typeof DyFinderStyle)[keyof typeof DyFinderStyle]
+
+/** 抖音码定位标记的中心点形状 */
+export const DyFinderDotStyle = {
+  Circle: 'circle',
+  Square: 'square',
+  Diamond: 'diamond',
+} as const
+export type DyFinderDotStyle = (typeof DyFinderDotStyle)[keyof typeof DyFinderDotStyle]
 
 /** 抖音码外圈装饰样式 */
 export const DyFrameStyle = {
@@ -93,6 +119,18 @@ export const DyFrameStyle = {
   Orbit: 'orbit',
   /** 齿轮环 */
   Gear: 'gear',
+  /** 花瓣环 */
+  Petals: 'petals',
+  /** 菱形串 */
+  Diamonds: 'diamonds',
+  /** 波浪环 */
+  Wave: 'wave',
+  /** 双线编织环 */
+  Braid: 'braid',
+  /** 雷达刻度 */
+  Radar: 'radar',
+  /** 圆环搭配圆点 */
+  DottedRing: 'dotted-ring',
 } as const
 export type DyFrameStyle = (typeof DyFrameStyle)[keyof typeof DyFrameStyle]
 
@@ -295,6 +333,32 @@ export interface DyCodeOptions {
   moduleStyle?: DyModuleStyle
   /** `rounded` 模式的圆角半径（设计单位），默认 `1.2` */
   moduleRadius?: number
+  /** 码点径向厚度倍率，范围 `0.85` ~ `1.15`，默认 `1` */
+  moduleScale?: number
+  /** 码点两端的角向留白（度），范围 `0` ~ `0.45`，默认 `0.18` */
+  moduleGap?: number
+  /** 码点颜色；未设置时继承 darkColor */
+  moduleColor?: CSSColor
+  /** 码点线性渐变，优先于 moduleColor */
+  moduleGradient?: Gradient
+  /** 定位外框形状，默认 `ring` */
+  finderStyle?: DyFinderStyle
+  /** 定位外框宽度（设计单位），范围 `2.5` ~ `4.5`，默认 `4` */
+  finderWidth?: number
+  /** rounded 定位外框圆角（设计单位），范围 `0` ~ `9`，默认 `5` */
+  finderRadius?: number
+  /** 定位外框颜色，默认继承 darkColor */
+  finderColor?: CSSColor
+  /** 定位中心点形状，默认 `circle` */
+  finderDotStyle?: DyFinderDotStyle
+  /** 定位中心点半径（设计单位），范围 `2` ~ `3.5`，默认 `3` */
+  finderDotRadius?: number
+  /** 定位中心点颜色，默认继承 finderColor / darkColor */
+  finderDotColor?: CSSColor
+  /** 中心圆盘颜色，默认继承 darkColor */
+  centerColor?: CSSColor
+  /** 中心播放图标颜色，默认继承 lightColor */
+  logoColor?: CSSColor
   /** 是否绘制外圈装饰，默认 `true` */
   frame?: boolean
   /** 外圈样式，默认 `arcs` */
@@ -305,8 +369,14 @@ export interface DyCodeOptions {
   frameRadius?: number
   /** `arcs` 样式每段弧的角度（度），范围 `4` ~ `120`，默认 `64` */
   frameSpan?: number
-  /** `dashes` / `dots` / `ticks` 样式的元素数量，范围 `4` ~ `120`，默认 `24` */
+  /** 分段元素数量或波峰数，范围 `4` ~ `120`，默认 `24`；arcs / ring / double 不使用 */
   frameCount?: number
+  /** 外圈旋转角度（度），默认 `0`，支持任意有限数 */
+  frameRotation?: number
+  /** 外圈与定位点、图片之间的额外角度间距，范围 `0` ~ `5`，默认 `1` */
+  frameGap?: number
+  /** 外圈颜色，默认继承 darkColor */
+  frameColor?: CSSColor
   /** 是否绘制中心播放图标，默认 `true`；提供 {@link centerImage} 时由图片替代 */
   logo?: boolean
   /**

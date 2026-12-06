@@ -36,7 +36,6 @@ import {
   dyDefaults,
   dyFallbackContent,
   dyFrameStyles,
-  dyModuleStyles,
   dyPresetOptions,
   fallbackContent,
   presetOptions,
@@ -45,6 +44,7 @@ import {
 } from './constants';
 import { ColorPickerControl, FieldSection, NumberSetting, OptionSelect } from './shared-controls';
 import { PresetPicker } from './preset-picker';
+import { DyStyleControls } from './dy-style-controls';
 import { findMatchingPreset } from './preset-picker-utils';
 import type { CodeType, DyPresetKey, PlaygroundState, PresetKey } from './types';
 
@@ -149,10 +149,8 @@ export function PlaygroundControls({
   onRemoveCenterImage: () => void;
 }) {
   const selectedFrameStyle = dyFrameStyles.find((style) => style.value === state.dyFrameStyle);
-  const frameHasEnds = state.dyFrameStyle !== 'dots' && state.dyFrameStyle !== 'orbit';
-  const frameUsesCount = (
-    ['dashes', 'dots', 'ticks', 'segments', 'spark', 'orbit', 'gear'] as string[]
-  ).includes(state.dyFrameStyle);
+  const frameHasEnds = ['arcs', 'ring', 'double', 'dashes', 'ticks', 'segments', 'spark', 'gear', 'radar', 'dotted-ring'].includes(state.dyFrameStyle);
+  const frameUsesCount = !['arcs', 'ring', 'double'].includes(state.dyFrameStyle);
   const isDy = state.codeType === 'dy';
   const contentBytes = new TextEncoder().encode(state.content).length;
   const overDyLimit = isDy && contentBytes > 51;
@@ -308,9 +306,9 @@ export function PlaygroundControls({
       {isDy ? (
         <>
           <FieldSection
-            description="官方默认：深墨前景、纯白背景、圆角数据模块，外圈四段装饰弧与中心播放图标。"
+            description="设置画布、基础配色和中心图片；码点、定位点与外圈可以在下方分别定制。"
             icon={<Grid3x3 aria-hidden className="size-4" />}
-            title="抖音码外观"
+            title="画布与中心图片"
           >
             <div className="grid min-w-0 gap-4 sm:grid-cols-2">
               <NumberSetting
@@ -372,29 +370,6 @@ export function PlaygroundControls({
               </Checkbox>
             </div>
 
-            <div className="grid min-w-0 gap-4 sm:grid-cols-2">
-              <OptionSelect
-                label="数据模块"
-                options={dyModuleStyles}
-                value={state.dyModuleStyle}
-                onChange={(dyModuleStyle) => patchState({ dyModuleStyle })}
-              />
-              <NumberSetting
-                describe={(value) =>
-                  state.dyModuleStyle === 'rounded'
-                    ? `圆角 ${value.toFixed(1)}`
-                    : '仅 Rounded 模式生效'
-                }
-                isDisabled={state.dyModuleStyle !== 'rounded'}
-                label="模块圆角"
-                maxValue={2.6}
-                minValue={0}
-                step={0.1}
-                value={state.dyModuleRadius}
-                onChange={(dyModuleRadius) => patchState({ dyModuleRadius })}
-              />
-            </div>
-
             <div className="grid min-w-0 gap-2">
               <Label className="text-sm font-medium">中心图片</Label>
               <Description>
@@ -412,6 +387,8 @@ export function PlaygroundControls({
               />
             </div>
           </FieldSection>
+
+          <DyStyleControls state={state} onChange={patchState} />
 
           <FieldSection
             description="数据全部在内圈，外圈可以自由换样式；分段式外圈会自动避开三个定位环和右上角图片。"
@@ -482,13 +459,27 @@ export function PlaygroundControls({
                   describe={(value) => `${value} 个`}
                   isDisabled={!state.dyFrame}
                   label="分段数量"
-                  maxValue={72}
+                  maxValue={120}
                   minValue={4}
                   step={1}
                   value={state.dyFrameCount}
                   onChange={(dyFrameCount) => patchState({ dyFrameCount })}
                 />
               ) : null}
+              <NumberSetting
+                label="外圈旋转"
+                describe={(value) => `${value}°`}
+                isDisabled={!state.dyFrame || ['ring', 'double'].includes(state.dyFrameStyle)}
+                minValue={0} maxValue={360} step={1} value={state.dyFrameRotation}
+                onChange={(dyFrameRotation) => patchState({ dyFrameRotation })}
+              />
+              <NumberSetting
+                label="定位点避让间距"
+                describe={(value) => `额外留白 ${value.toFixed(1)}°`}
+                isDisabled={!state.dyFrame}
+                minValue={0} maxValue={5} step={0.5} value={state.dyFrameGap}
+                onChange={(dyFrameGap) => patchState({ dyFrameGap })}
+              />
             </div>
           </FieldSection>
 

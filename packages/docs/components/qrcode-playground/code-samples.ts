@@ -1,12 +1,12 @@
 import {
   codeSampleKinds,
-  dyFallbackContent,
   fallbackContent,
   fileExtensions,
   mimeTypes,
 } from './constants';
 import type { CodeSample, CodeSampleKey, PlaygroundState } from './types';
 import { escapeCodeString, indentBlock } from './utils';
+import { buildDyOptions } from './options';
 
 function styleLine(useGradient: boolean, colorFrom: string, colorTo: string, indent: string) {
   return useGradient
@@ -97,30 +97,11 @@ function createDyOptionsCode({
   centerExpression?: string;
   withType: boolean;
 }) {
-  const data = escapeCodeString(state.content.trim() || dyFallbackContent);
-  const frameUsesCount = (
-    ['dashes', 'dots', 'ticks', 'segments', 'spark', 'orbit', 'gear'] as string[]
-  ).includes(state.dyFrameStyle);
-  const frameHasEnds = state.dyFrameStyle !== 'dots' && state.dyFrameStyle !== 'orbit';
+  // 与实时预览使用同一选项构造器，新增配置不会在复制代码时遗漏。
+  const options = buildDyOptions(state, null, null);
   const lines = [
     withType ? 'const options: DyCodeOptions = {' : 'const options = {',
-    `  data: '${data}',`,
-    `  size: ${state.dySize},`,
-    `  margin: ${state.dyMargin},`,
-    `  darkColor: '${state.dyDarkColor}',`,
-    `  lightColor: '${state.dyLightColor}',`,
-    `  transparent: ${state.dyTransparent},`,
-    `  moduleStyle: '${state.dyModuleStyle}',`,
-    `  moduleRadius: ${state.dyModuleRadius},`,
-    `  frame: ${state.dyFrame},`,
-    `  frameStyle: '${state.dyFrameStyle}',`,
-    `  frameWidth: ${state.dyFrameWidth},`,
-    ...(frameHasEnds ? [`  frameRadius: ${state.dyFrameRadius},`] : []),
-    ...(state.dyFrameStyle === 'arcs' ? [`  frameSpan: ${state.dyFrameSpan},`] : []),
-    ...(frameUsesCount ? [`  frameCount: ${state.dyFrameCount},`] : []),
-    `  logo: ${state.dyLogo},`,
-    `  badge: ${state.dyBadge},`,
-    `  badgeRadius: ${state.dyBadgeRadius},`,
+    ...Object.entries(options).map(([key, value]) => `  ${key}: ${JSON.stringify(value)},`),
   ];
 
   if (hasBadge && state.dyBadge) {
