@@ -20,6 +20,7 @@ import type {
   SelectOption,
   ShapeType,
 } from './types';
+import { qrArtPresets } from './qr-art-presets';
 
 export const fallbackContent = 'https://github.com/ikenxuan/qrcode';
 
@@ -30,6 +31,9 @@ export const dyFallbackContent = 'https://bing.com';
 const presetDefaults: PresetStyle = {
   shape: 'square',
   dotType: 'rounded',
+  dotScale: 1,
+  dotRoundness: 0.5,
+  dotRotation: 0,
   size: 320,
   margin: 12,
   dotColor: '#b7410e',
@@ -255,9 +259,12 @@ const createPreset = (
   style: { ...presetDefaults, ...overrides },
 });
 
-/** 20 套完整视觉方案，只覆盖外观字段。 */
+/** 32 套完整视觉方案，包括 12 套几何艺术方案，只覆盖外观字段。 */
 export const presetOptions: PresetOption[] = [
   createPreset('rust', 'Rust 暖橙', '默认主题：暖橙渐变点阵配深棕定位角，适合项目文档与首页。', {}),
+  ...qrArtPresets.map(({ value, label, description, style }) => createPreset(value, label, description, {
+    size: 360, margin: 24, dotScale: 0.96, ...style,
+  })),
   createPreset('mono', '极简黑白', '纯黑点阵、纯白背景与方形定位角，打印和弱光环境最稳。', {
     dotType: 'square',
     margin: 16,
@@ -505,6 +512,18 @@ export const dotTypes: Array<SelectOption<DotType>> = [
   { label: 'Classy', value: 'classy', description: '经典切角样式，点阵更有装饰感。' },
   { label: 'Classy Rounded', value: 'classy-rounded', description: '经典圆角样式，适合精致卡片或海报。' },
   { label: 'Extra Rounded', value: 'extra-rounded', description: '超圆角点阵，风格最强，建议搭配高对比配色。' },
+  { label: '菱钻', value: 'diamond', description: '独立菱形切面，像一片微型钻石。' },
+  { label: '拼贴方砖', value: 'mosaic', description: '留有细缝的圆角砖块，圆润度可调。' },
+  { label: '黑胶条纹', value: 'stripe', description: '横向胶囊短条，像唱片上的节拍。' },
+  { label: '交错编织', value: 'woven', description: '横竖短条交替，形成织物肌理。' },
+  { label: '电路节点', value: 'circuit', description: '相邻节点以细线连通，像电路板走线。' },
+  { label: '四瓣花', value: 'petal', description: '独立四瓣花轮廓，柔和的植物纹样。' },
+  { label: '十字绣', value: 'cross', description: '十字针脚组成的点阵。' },
+  { label: '蜂巢六边形', value: 'hexagon', description: '六边形切面，蜂巢般的几何节奏。' },
+  { label: '连线珍珠', value: 'beads', description: '圆珠以细线连接成星图。' },
+  { label: '五角星', value: 'star', description: '独立五角星，饱满程度可调。' },
+  { label: '竹叶', value: 'leaf', description: '交替朝向的叶形码点。' },
+  { label: '四角星芒', value: 'sparkle', description: '雪花般的四角星芒，饱满程度可调。' },
 ];
 
 export const dyModuleStyles: Array<SelectOption<DyModuleStyle>> = [
@@ -551,11 +570,22 @@ export const cornerSquareTypes: Array<SelectOption<CornerSquareType>> = [
   { label: 'Square', value: 'square', description: '方形定位角外框，识别稳定。' },
   { label: 'Dot', value: 'dot', description: '圆形定位角外框，整体更柔和。' },
   { label: 'Extra Rounded', value: 'extra-rounded', description: '大圆角定位角外框，适合 Rust 主题视觉。' },
+  { label: '小圆角', value: 'rounded', description: '克制的小圆角方框。' },
+  { label: '斜角花窗', value: 'classy', description: '对角弧面与方角形成花窗轮廓。' },
+  { label: '叶形框', value: 'leaf', description: '两处弧面与两处尖角，朝向随定位角旋转。' },
+  { label: '八角切面', value: 'cut', description: '四角切去的几何外框。' },
+  { label: '缝线框', value: 'stitched', description: '连续定位框配短针脚，呈现织绣质感。' },
 ];
 
 export const cornerDotTypes: Array<SelectOption<CornerDotType>> = [
   { label: 'Square', value: 'square', description: '方形定位角中心点。' },
   { label: 'Dot', value: 'dot', description: '圆形定位角中心点。' },
+  { label: '圆角方心', value: 'rounded', description: '圆角方形内点。' },
+  { label: '菱钻', value: 'diamond', description: '菱形内点，与切面外框呼应。' },
+  { label: '叶片', value: 'leaf', description: '朝向随定位角旋转的叶片。' },
+  { label: '五角星', value: 'star', description: '饱满的五角星内点。' },
+  { label: '十字', value: 'cross', description: '十字形内点，适合织绣与几何风格。' },
+  { label: '斜角方心', value: 'classy', description: '两处对角弧面，像一块小花窗。' },
 ];
 
 export const colorPresets = [

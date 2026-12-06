@@ -12,6 +12,30 @@ export const DotType = {
   ClassyRounded: 'classy-rounded',
   /** 超圆角样式点阵 */
   ExtraRounded: 'extra-rounded',
+  /** 菱钻切面 */
+  Diamond: 'diamond',
+  /** 拼贴圆角方块 */
+  Mosaic: 'mosaic',
+  /** 横向胶囊条纹 */
+  Stripe: 'stripe',
+  /** 横竖交织短条 */
+  Woven: 'woven',
+  /** 按邻接关系连接的电路节点 */
+  Circuit: 'circuit',
+  /** 四瓣花 */
+  Petal: 'petal',
+  /** 十字织绣 */
+  Cross: 'cross',
+  /** 六边形蜂巢 */
+  Hexagon: 'hexagon',
+  /** 细线连接的圆珠 */
+  Beads: 'beads',
+  /** 五角星 */
+  Star: 'star',
+  /** 交替朝向的叶片 */
+  Leaf: 'leaf',
+  /** 四角星芒 */
+  Sparkle: 'sparkle',
 } as const
 export type DotType = (typeof DotType)[keyof typeof DotType]
 
@@ -23,6 +47,11 @@ export const CornerSquareType = {
   Dot: 'dot',
   /** 超圆角 */
   ExtraRounded: 'extra-rounded',
+  Rounded: 'rounded',
+  Classy: 'classy',
+  Leaf: 'leaf',
+  Cut: 'cut',
+  Stitched: 'stitched',
 } as const
 export type CornerSquareType = (typeof CornerSquareType)[keyof typeof CornerSquareType]
 
@@ -32,6 +61,12 @@ export const CornerDotType = {
   Square: 'square',
   /** 圆形 */
   Dot: 'dot',
+  Rounded: 'rounded',
+  Diamond: 'diamond',
+  Leaf: 'leaf',
+  Star: 'star',
+  Cross: 'cross',
+  Classy: 'classy',
 } as const
 export type CornerDotType = (typeof CornerDotType)[keyof typeof CornerDotType]
 
@@ -208,6 +243,12 @@ export interface Gradient {
 export interface DotsOptions {
   /** 点阵形状类型 */
   dotType: DotType
+  /** 码点占格子比例，范围 0.65 ~ 1，默认 1；不改变采样位置 */
+  scale?: number
+  /** 艺术点阵的圆润程度，范围 0 ~ 1，默认 0.5 */
+  roundness?: number
+  /** 码点旋转角度（度），默认 0；旋转后自动收进原格子 */
+  rotation?: number
   /** 点阵颜色 (支持所有 {@link CSSColor} 格式)，与 gradient 互斥 */
   color?: CSSColor
   /** 点阵渐变色配置，与 color 互斥 */

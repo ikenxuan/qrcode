@@ -1,33 +1,11 @@
 import {
   codeSampleKinds,
-  fallbackContent,
   fileExtensions,
   mimeTypes,
 } from './constants';
 import type { CodeSample, CodeSampleKey, PlaygroundState } from './types';
-import { escapeCodeString, indentBlock } from './utils';
-import { buildDyOptions } from './options';
-
-function styleLine(useGradient: boolean, colorFrom: string, colorTo: string, indent: string) {
-  return useGradient
-    ? `${indent}gradient: { colorFrom: '${colorFrom}', colorTo: '${colorTo}' },`
-    : `${indent}color: '${colorFrom}',`;
-}
-
-function backgroundLines(state: PlaygroundState) {
-  if (state.transparentBackground) {
-    return ['  backgroundOptions: { transparent: true },'];
-  }
-
-  return [
-    '  backgroundOptions: {',
-    state.useBackgroundGradient
-      ? `    gradient: { colorFrom: '${state.backgroundColor}', colorTo: '${state.backgroundGradientTo}' },`
-      : `    color: '${state.backgroundColor}',`,
-    `    round: ${state.backgroundRound},`,
-    '  },',
-  ];
-}
+import { indentBlock } from './utils';
+import { buildDyOptions, buildQRCodeOptions } from './options';
 
 function createOptionsCode({
   state,
@@ -40,34 +18,14 @@ function createOptionsCode({
   imageExpression: string;
   withType: boolean;
 }) {
-  const data = escapeCodeString(state.content.trim() || fallbackContent);
+  const options = buildQRCodeOptions(state, null);
   const lines = [
     withType ? 'const options: QRCodeOptions = {' : 'const options = {',
-    `  data: '${data}',`,
-    `  size: ${state.size},`,
-    `  margin: ${state.margin},`,
-    `  shape: '${state.shape}',`,
-    '  dotsOptions: {',
-    `    dotType: '${state.dotType}',`,
-    styleLine(state.useDotGradient, state.dotColor, state.dotGradientTo, '    '),
-    '  },',
-    '  cornersSquareOptions: {',
-    `    cornerType: '${state.cornerSquareType}',`,
-    styleLine(
-      state.useCornerSquareGradient,
-      state.cornerSquareColor,
-      state.cornerSquareGradientTo,
-      '    ',
-    ),
-    '  },',
-    '  cornersDotOptions: {',
-    `    cornerType: '${state.cornerDotType}',`,
-    styleLine(state.useCornerDotGradient, state.cornerDotColor, state.cornerDotGradientTo, '    '),
-    '  },',
-    ...backgroundLines(state),
+    ...JSON.stringify(options, null, 2).split('\n').slice(1, -1),
   ];
 
   if (hasLogo) {
+    lines[lines.length - 1] += ',';
     lines.push(
       `  image: ${imageExpression},`,
       '  imageOptions: {',

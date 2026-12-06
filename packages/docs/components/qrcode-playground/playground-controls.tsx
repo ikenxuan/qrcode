@@ -32,6 +32,7 @@ import {
 import {
   cornerDotTypes,
   cornerSquareTypes,
+  defaultPlaygroundState,
   dotTypes,
   dyDefaults,
   dyFallbackContent,
@@ -46,7 +47,16 @@ import { ColorPickerControl, FieldSection, NumberSetting, OptionSelect } from '.
 import { PresetPicker } from './preset-picker';
 import { DyStyleControls } from './dy-style-controls';
 import { findMatchingPreset } from './preset-picker-utils';
+import { buildQRCodeOptions } from './options';
 import type { CodeType, DyPresetKey, PlaygroundState, PresetKey } from './types';
+
+const qrVisualPresets = presetOptions.map((preset) => ({
+  ...preset,
+  foreground: preset.style.dotColor,
+  background: preset.style.backgroundColor,
+  accent: preset.style.useDotGradient ? preset.style.dotGradientTo : preset.style.cornerSquareColor,
+  qrOptions: buildQRCodeOptions({ ...defaultPlaygroundState, ...preset.style }, null),
+}));
 
 type FeatureKey =
   | 'dots-gradient'
@@ -290,7 +300,7 @@ export function PlaygroundControls({
         ) : (
           <PresetPicker
             key="qrcode"
-            options={presetOptions.map((preset) => ({ ...preset, foreground: preset.style.dotColor, background: preset.style.backgroundColor, accent: preset.style.useDotGradient ? preset.style.dotGradientTo : preset.style.cornerSquareColor }))}
+            options={qrVisualPresets}
             value={findMatchingPreset(presetOptions, state)?.value}
             onChange={applyPreset}
           />
@@ -637,11 +647,30 @@ export function PlaygroundControls({
           </FieldSection>
 
           <FieldSection
-            description="控制二维码主体模块的样式与颜色。"
+            description="18 种点阵可以与定位角自由组合。调整密度留出细缝，旋转改变纹样方向。"
             icon={<Grid3x3 aria-hidden className="size-4" />}
             title="点阵"
           >
             <div className="grid min-w-0 gap-4 sm:grid-cols-2">
+              <NumberSetting
+                label="点阵密度"
+                minValue={0.65} maxValue={1} step={0.01}
+                describe={(value) => `填充 ${Math.round(value * 100)}%`}
+                value={state.dotScale} onChange={(dotScale) => patchState({ dotScale })}
+              />
+              <NumberSetting
+                label="纹样旋转"
+                minValue={0} maxValue={360} step={5}
+                describe={(value) => `${value}°`}
+                value={state.dotRotation} onChange={(dotRotation) => patchState({ dotRotation })}
+              />
+              <NumberSetting
+                label="纹样圆润度"
+                minValue={0} maxValue={1} step={0.05}
+                isDisabled={!['mosaic', 'stripe', 'woven', 'circuit', 'petal', 'cross', 'beads', 'star', 'leaf', 'sparkle'].includes(state.dotType)}
+                describe={(value) => `${Math.round(value * 100)}%`}
+                value={state.dotRoundness} onChange={(dotRoundness) => patchState({ dotRoundness })}
+              />
               <ColorPickerControl label="点阵色" value={state.dotColor} onChange={(dotColor) => patchState({ dotColor })} />
               <ColorPickerControl
                 isDisabled={!state.useDotGradient}

@@ -37,6 +37,21 @@ WASM 已内联，import 即用，无需初始化，无需关心 `.wasm` 文件�
 
 QR 扫描采用候选检测后逐个解码，并对低对比度、反色输入做有限重试；多码结果仍按位置排序，重复 payload 不会被合并。均匀空白图会提前返回。Node 异步 API 复用常驻 worker，首次调用包含 worker 启动成本，后续请求复用同一线程。
 
+普通码支持 18 种点阵、8 种定位外框与 8 种定位内点。新增的编织、电路、花瓣、蜂巢、星芒等几何可以与渐变、Logo 和圆形轮廓组合。工作台提供 32 套预设，实际输出见[艺术样式图库](https://github.com/ikenxuan/qrcode#标准二维码)。
+
+```ts
+const art = await generate({
+  data: 'https://example.com/art', size: 360, margin: 24,
+  dotsOptions: {
+    dotType: 'woven', scale: 0.96, roundness: 0.3, rotation: 0,
+    gradient: { colorFrom: '#293c6a', colorTo: '#5c346f' },
+  },
+  cornersSquareOptions: { cornerType: 'stitched', color: '#293c6a' },
+  cornersDotOptions: { cornerType: 'cross', color: '#5c346f' },
+  backgroundOptions: { color: '#f5f4fb' },
+}, 'png')
+```
+
 ---
 
 ## API
@@ -247,9 +262,9 @@ interface DyCodeOptions {
 | 类型 | 可选值 |
 |------|--------|
 | OutputFormat | `'svg'`, `'png'`, `'jpeg'`, `'webp'` |
-| DotType | `'square'`, `'dots'`, `'rounded'`, `'classy'`, `'classy-rounded'`, `'extra-rounded'` |
-| CornerSquareType | `'square'`, `'dot'`, `'extra-rounded'` |
-| CornerDotType | `'square'`, `'dot'` |
+| DotType | `'square'`, `'dots'`, `'rounded'`, `'classy'`, `'classy-rounded'`, `'extra-rounded'`, `'diamond'`, `'mosaic'`, `'stripe'`, `'woven'`, `'circuit'`, `'petal'`, `'cross'`, `'hexagon'`, `'beads'`, `'star'`, `'leaf'`, `'sparkle'` |
+| CornerSquareType | `'square'`, `'dot'`, `'extra-rounded'`, `'rounded'`, `'classy'`, `'leaf'`, `'cut'`, `'stitched'` |
+| CornerDotType | `'square'`, `'dot'`, `'rounded'`, `'diamond'`, `'leaf'`, `'star'`, `'cross'`, `'classy'` |
 | ShapeType | `'square'`, `'circle'` |
 | DyModuleStyle | `'rounded'`, `'square'`, `'pill'`, `'dots'`, `'diamond'`, `'radial'`, `'beads'` |
 | DyFinderStyle | `'ring'`, `'rounded'`, `'square'`, `'diamond'`, `'hexagon'` |
@@ -257,6 +272,8 @@ interface DyCodeOptions {
 | DyFrameStyle | `'arcs'`, `'ring'`, `'dashes'`, `'dots'`, `'ticks'`, `'double'`, `'segments'`, `'spark'`, `'orbit'`, `'gear'`, `'petals'`, `'diamonds'`, `'wave'`, `'braid'`, `'radar'`, `'dotted-ring'` |
 
 也可以使用常量对象：`DotType.Rounded`、`OutputFormat.Png` 等。
+
+`DotsOptions` 除了 `dotType`、`color` 和 `gradient`，还支持 `scale?: number`（`0.65`～`1`，默认 `1`）、`roundness?: number`（`0`～`1`，默认 `0.5`）与 `rotation?: number`（任意有限角度，默认 `0`）。圆润度用于艺术纹样，菱形、六边形及原有六种点阵不使用。密度与旋转保留模块中心，旋转后自动缩进原格子。
 
 ### ImageOptions
 

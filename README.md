@@ -8,11 +8,37 @@
 
 下面这些图都是这个库直接生成的，没有后期加工。
 
-[样式预览](#看看效果) · [快速开始](#先跑起来) · [抖音码定制](#抖音码定制) · [扫码验证](#扫码验证与示例图片) · [开发](#开发)
+[样式预览](#看看效果) · [快速开始](#先跑起来) · [普通二维码艺术定制](#普通二维码艺术定制) · [抖音码定制](#抖音码定制) · [扫码验证](#扫码验证与示例图片) · [开发](#开发)
 
 ## 看看效果
 
 ### 标准二维码
+
+工作台提供 **32 套预设**，其中新增 **12 套几何艺术方案**。18 种点阵、8 种定位外框与 8 种定位内点可以自由组合，还能调整点阵密度、纹样圆润度和旋转角度。以下艺术码全部由实际生成器输出，并逐张扫回原文。
+
+<table>
+  <tr>
+    <td align="center"><img src="./assets/readme/qr-art-diamond.png" width="180" alt="菱钻切面艺术二维码，菱形点阵与八角定位框" /><br/><b>菱钻切面</b><br/><sub>菱形码点 · 八角切面</sub></td>
+    <td align="center"><img src="./assets/readme/qr-art-mosaic.png" width="180" alt="包豪斯拼贴艺术二维码，圆角方砖与朱红内点" /><br/><b>包豪斯拼贴</b><br/><sub>拼贴方砖 · 靛蓝朱红</sub></td>
+    <td align="center"><img src="./assets/readme/qr-art-stripe.png" width="180" alt="黑胶节拍艺术二维码，胶囊条纹与圆环定位角" /><br/><b>黑胶节拍</b><br/><sub>胶囊条纹 · 圆环定位角</sub></td>
+    <td align="center"><img src="./assets/readme/qr-art-woven.png" width="180" alt="靛蓝编织艺术二维码，横竖交织码点与缝线定位框" /><br/><b>靛蓝编织</b><br/><sub>横竖交织 · 缝线定位框</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="./assets/readme/qr-art-circuit.png" width="180" alt="青铜电路艺术二维码，节点连线与切角定位框" /><br/><b>青铜电路</b><br/><sub>节点连线 · 青铜渐变</sub></td>
+    <td align="center"><img src="./assets/readme/qr-art-petal.png" width="180" alt="梅影花瓣艺术二维码，四瓣花码点与叶形定位角" /><br/><b>梅影花瓣</b><br/><sub>四瓣花 · 叶形定位角</sub></td>
+    <td align="center"><img src="./assets/readme/qr-art-cross.png" width="180" alt="十字织绣艺术二维码，十字针脚与缝线外框" /><br/><b>十字织绣</b><br/><sub>十字针脚 · 缝线外框</sub></td>
+    <td align="center"><img src="./assets/readme/qr-art-hexagon.png" width="180" alt="蜂巢琥珀艺术二维码，六边形点阵与菱钻内点" /><br/><b>蜂巢琥珀</b><br/><sub>六边蜂巢 · 菱钻内点</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="./assets/readme/qr-art-beads.png" width="180" alt="珍珠星轨艺术二维码，连线圆珠与星形内点" /><br/><b>珍珠星轨</b><br/><sub>连线圆珠 · 星形内点</sub></td>
+    <td align="center"><img src="./assets/readme/qr-art-star.png" width="180" alt="星芒海报艺术二维码，五角星点阵与圆角定位框" /><br/><b>星芒海报</b><br/><sub>五角星 · 圆角定位框</sub></td>
+    <td align="center"><img src="./assets/readme/qr-art-leaf.png" width="180" alt="竹叶青艺术二维码，交替叶片与叶形定位角" /><br/><b>竹叶青</b><br/><sub>交替叶片 · 墨绿竹纸</sub></td>
+    <td align="center"><img src="./assets/readme/qr-art-sparkle.png" width="180" alt="雪花银蓝艺术二维码，四角星芒与花窗定位框" /><br/><b>雪花银蓝</b><br/><sub>四角星芒 · 花窗定位框</sub></td>
+  </tr>
+</table>
+
+<details>
+<summary>查看原有渐变、圆角、圆形轮廓与 Logo 示例</summary>
 
 <table>
   <tr>
@@ -40,6 +66,8 @@
     <td align="center">方形点阵、双色渐变</td>
   </tr>
 </table>
+
+</details>
 
 ### 抖音码
 
@@ -80,7 +108,7 @@
 
 ## 能做什么
 
-标准二维码和抖音码都能生成，也能识别。标准码可调整点阵、定位角、渐变、背景、Logo 和整体形状；抖音码提供 7 种码点、5 种定位外框、3 种定位中心点、16 种外圈，支持分区配色、码点渐变、右上角图片和中心图片。输出 PNG、JPEG、WebP、SVG。
+标准二维码和抖音码都能生成，也能识别。标准码提供 18 种点阵、8 种定位外框、8 种定位内点，可调整密度、圆润度、旋转、渐变、背景、Logo 和整体形状；抖音码提供 7 种码点、5 种定位外框、3 种定位中心点、16 种外圈，支持分区配色、码点渐变、右上角图片和中心图片。输出 PNG、JPEG、WebP、SVG。
 
 WASM 已经内联进包里，import 就能用，生成和识别都在本地完成。
 
@@ -120,6 +148,42 @@ const results = await scan(png) // 始终是字符串数组；按阅读顺序排
 同步版本是 `generateSync`、`generateDySync`、`scanSync`。所有扫描 API 始终返回数组：未命中为空数组，命中结果按从上到下、每行从左到右排列。浏览器用 `@ikenxuan/qrcode/browser`，异步扫描返回相同契约，计算放在 Web Worker 里跑。
 
 扫码先用 RXing 定位 QR 候选，再逐个解码；低对比度和反色会走有限的增强重试，多码仍按位置排序并保留重复内容。Node 异步 API 复用 worker，避免每次扫描都重新启动线程；浏览器端继续使用 Web Worker。
+
+## 普通二维码艺术定制
+
+可以从一套预设开始，再自由搭配码点、定位外框与内点。艺术样式使用原来的编码和采样位置，圆形轮廓、Logo 避让、透明背景、独立颜色与渐变继续生效。
+
+```ts
+import { generate, scan } from '@ikenxuan/qrcode'
+
+const png = await generate({
+  data: 'https://example.com/art',
+  size: 360,
+  margin: 24,
+  dotsOptions: {
+    dotType: 'woven',
+    scale: 0.96,
+    roundness: 0.3,
+    rotation: 0,
+    gradient: { colorFrom: '#293c6a', colorTo: '#5c346f' },
+  },
+  cornersSquareOptions: { cornerType: 'stitched', color: '#293c6a' },
+  cornersDotOptions: { cornerType: 'cross', color: '#5c346f' },
+  backgroundOptions: { color: '#f5f4fb' },
+}, 'png')
+
+console.log(await scan(png)) // ['https://example.com/art']
+```
+
+| 区域 | 可选艺术样式 |
+| --- | --- |
+| 几何码点 | `diamond` 菱钻、`mosaic` 拼贴方砖、`hexagon` 蜂巢六边形 |
+| 线条码点 | `stripe` 胶囊条纹、`woven` 交错编织、`circuit` 电路节点、`beads` 连线珍珠 |
+| 纹样码点 | `petal` 四瓣花、`cross` 十字绣、`star` 五角星、`leaf` 竹叶、`sparkle` 四角星芒 |
+| 定位外框 | `rounded` 小圆角、`classy` 斜角花窗、`leaf` 叶形、`cut` 八角切面、`stitched` 缝线 |
+| 定位内点 | `rounded` 圆角方心、`diamond` 菱钻、`leaf` 叶片、`star` 五角星、`cross` 十字、`classy` 斜角方心 |
+
+`dotsOptions.scale` 控制码点密度（`0.65`～`1`，默认 `1`）；`roundness` 控制艺术纹样圆润度（`0`～`1`，默认 `0.5`，菱形和六边形不使用）；`rotation` 为旋转角度（默认 `0`，接受任意有限数）。旋转后几何会收进原格子，避免侵入白模块；低密度或旋转后的码点更细，导出时可适当增大尺寸并扫码自检。原有 6 种点阵与定位角选项全部保留。
 
 ## 抖音码定制
 
@@ -196,15 +260,19 @@ console.log(await scan(image)) // ['https://bing.com']
 ```bash
 pnpm build:wasm
 pnpm build:core
+pnpm test:qr-art
 pnpm test:dy-styles
 ```
 
-样式测试每次都会生成图片，再调用实际扫描器核对原文。辅助中心图片也由测试现场生成。覆盖全部码点与外圈、定位框和中心点组合、20 套预设、三至五环、51 字节载荷、240 / 432 像素、透明背景、几何参数上下限，以及 PNG / JPEG / WebP。Rust 测试另外验证 SVG 内嵌图片光栅化后的解码，以及分区颜色和渐变的实际像素。
+普通码艺术测试覆盖 12 种新增点阵、30 种新定位框 / 内点组合、12 套预设、中文与 emoji、较长载荷、240 / 360 / 432 / 480 像素、圆形轮廓、Logo 避让、透明背景、密度 / 圆润度上下限、旋转，以及 PNG / JPEG / WebP 和 SVG 光栅化。测试还验证四种复制代码能还原完整设置，以及 Node worker 与浏览器入口的一致性。图片和报告写入 `artifacts/qr-art/`。
+
+抖音码样式测试每次也会生成图片，再调用实际扫描器核对原文。覆盖全部码点与外圈、定位框和中心点组合、20 套预设、三至五环、51 字节载荷、240 / 432 像素、透明背景、几何参数上下限，以及 PNG / JPEG / WebP。Rust 测试另外验证 SVG 内嵌图片光栅化后的解码，以及分区颜色和渐变的实际像素。
 
 图片和逐张扫码结果写入 `artifacts/dy-styles/`，其中 `scan-report.json` 记录预期内容、解码内容和通过数量。复制到 README 图库的图片使用同一测试流程，只在扫码通过后保存。刷新图库（PowerShell）：
 
 ```powershell
 $env:UPDATE_README_ASSETS = '1'
+pnpm test:qr-art
 pnpm test:dy-styles
 Remove-Item Env:UPDATE_README_ASSETS
 ```

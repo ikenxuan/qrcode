@@ -12,6 +12,7 @@ use wasm_bindgen::prelude::*;
 mod color;
 mod dy;
 mod logo;
+mod qr_art;
 mod scan;
 use color::parse_color;
 use dy::{encode_text, render_raster, render_svg as render_dy_svg, EncodeOptions, RenderOptions};
@@ -31,6 +32,9 @@ struct GradientOpts {
 #[serde(rename_all = "camelCase")]
 struct DotsOpts {
     dot_type: String,
+    scale: Option<f64>,
+    roundness: Option<f64>,
+    rotation: Option<f64>,
     color: Option<String>,
     gradient: Option<GradientOpts>,
 }
@@ -187,7 +191,12 @@ fn build_qr(opts: QRCodeOpts) -> Result<QRCodeStyling, String> {
     }
 
     if let Some(ref dots) = opts.dots_options {
-        let mut d = DotsOptions::new(map_dot_type(&dots.dot_type));
+        let base_type = if qr_art::needs_modules(dots) {
+            DotType::Square
+        } else {
+            map_dot_type(&dots.dot_type)
+        };
+        let mut d = DotsOptions::new(base_type);
         if let Some(ref c) = dots.color {
             d = d.with_color(parse_color(c));
         }
@@ -222,8 +231,11 @@ fn build_qr(opts: QRCodeOpts) -> Result<QRCodeStyling, String> {
     if let Some(ref bg) = opts.background_options {
         let bg_opts = if bg.transparent == Some(true) {
             BackgroundOptions::transparent()
-        } else if let Some(ref color) = bg.color {
-            let mut b = BackgroundOptions::new(parse_color(color));
+        } else {
+            let mut b = BackgroundOptions::default();
+            if let Some(ref color) = bg.color {
+                b = b.with_color(parse_color(color));
+            }
             if let Some(ref g) = bg.gradient {
                 b = b.with_gradient(parse_gradient(g));
             }
@@ -231,8 +243,6 @@ fn build_qr(opts: QRCodeOpts) -> Result<QRCodeStyling, String> {
                 b = b.with_round(round);
             }
             b
-        } else {
-            BackgroundOptions::default()
         };
         builder = builder.background_options(bg_opts);
     }
@@ -272,8 +282,7 @@ pub fn generate(options: JsValue, format: &str) -> Result<Vec<u8>, JsError> {
     let opts: QRCodeOpts =
         serde_wasm_bindgen::from_value(options).map_err(|e| JsError::new(&e.to_string()))?;
 
-    let qr = build_qr(opts).map_err(|e| JsError::new(&e))?;
-    let svg = qr.render_svg().map_err(|e| JsError::new(&format!("{e}")))?;
+    let svg = render_qr(opts).map_err(|e| JsError::new(&e))?;
 
     match format {
         "svg" => Ok(svg.into_bytes()),
@@ -346,8 +355,13 @@ pub fn generate_svg(options: JsValue) -> Result<String, JsError> {
     let opts: QRCodeOpts =
         serde_wasm_bindgen::from_value(options).map_err(|e| JsError::new(&e.to_string()))?;
 
-    let qr = build_qr(opts).map_err(|e| JsError::new(&e))?;
-    qr.render_svg().map_err(|e| JsError::new(&format!("{e}")))
+    render_qr(opts).map_err(|e| JsError::new(&e))
+}
+
+fn render_qr(opts: QRCodeOpts) -> Result<String, String> {
+    let art = qr_art::ArtOptions::new(&opts)?;
+    let qr = build_qr(opts)?;
+    qr_art::render(&qr, &art)
 }
 
 /// 扫描图片中的全部 QR 码。
@@ -459,7 +473,72 @@ pub fn generate_dy_svg(options: JsValue) -> Result<String, JsError> {
 
 #[cfg(test)]
 mod tests {
-    use super::render_svg_raster;
+    use super::{render_qr, render_svg_raster, BackgroundOpts, GradientOpts, QRCodeOpts};
+
+    fn render_background(background: BackgroundOpts) -> image::RgbaImage {
+        let svg = render_qr(QRCodeOpts {
+            data: "background regression".into(),
+            size: Some(120),
+            margin: Some(20),
+            shape: None,
+            dots_options: None,
+            corners_square_options: None,
+            corners_dot_options: None,
+            background_options: Some(background),
+            image: None,
+            image_options: None,
+        })
+        .unwrap();
+        let png = render_svg_raster(&svg, "png").unwrap();
+        image::load_from_memory(&png).unwrap().to_rgba8()
+    }
+
+    #[test]
+    fn background_gradient_without_solid_color_is_rendered() {
+        let image = render_background(BackgroundOpts {
+            color: None,
+            transparent: None,
+            gradient: Some(GradientOpts {
+                color_from: "#102030".into(),
+                color_to: "#405060".into(),
+            }),
+            round: Some(0.4),
+        });
+        let left = image.get_pixel(4, 60).0;
+        let right = image.get_pixel(115, 60).0;
+        assert!(left[0] < 25 && left[1] < 45 && left[2] < 65, "{left:?}");
+        assert!(right[0] > 55 && right[1] > 75 && right[2] > 90, "{right:?}");
+        assert_eq!(left[3], 255);
+        assert_eq!(right[3], 255);
+        assert_eq!(image.get_pixel(0, 0).0[3], 0);
+    }
+
+    #[test]
+    fn background_round_without_solid_color_keeps_white_fill() {
+        let image = render_background(BackgroundOpts {
+            color: None,
+            transparent: None,
+            gradient: None,
+            round: Some(0.4),
+        });
+        assert_eq!(image.get_pixel(4, 60).0, [255, 255, 255, 255]);
+        assert_eq!(image.get_pixel(0, 0).0[3], 0);
+    }
+
+    #[test]
+    fn transparent_background_overrides_color_gradient_and_round() {
+        let image = render_background(BackgroundOpts {
+            color: Some("#ff0000".into()),
+            transparent: Some(true),
+            gradient: Some(GradientOpts {
+                color_from: "#102030".into(),
+                color_to: "#405060".into(),
+            }),
+            round: Some(0.4),
+        });
+        assert_eq!(image.get_pixel(4, 60).0[3], 0);
+        assert_eq!(image.get_pixel(115, 60).0[3], 0);
+    }
 
     /// tiny-skia 输出预乘 alpha，编码前必须转回直通 alpha，
     /// 否则半透明颜色会整体变暗。

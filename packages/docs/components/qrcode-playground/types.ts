@@ -21,6 +21,7 @@ export type CodeType = 'qrcode' | 'dy';
 export type CodeSampleKey = 'node' | 'react' | 'vue3' | 'browser';
 
 export type PresetKey =
+  | ArtPresetKey
   | 'rust'
   | 'mono'
   | 'neon-night'
@@ -42,6 +43,8 @@ export type PresetKey =
   | 'glacier'
   | 'high-contrast';
 
+export type ArtPresetKey = 'diamond-cut' | 'bauhaus' | 'vinyl' | 'indigo-weave' | 'copper-circuit' | 'plum-petal' | 'cross-stitch' | 'honeycomb' | 'pearl-orbit' | 'starlight' | 'bamboo' | 'snowflake';
+
 export interface SelectOption<T extends string = string> {
   value: T;
   label: string;
@@ -55,6 +58,9 @@ export interface PlaygroundState {
   encoding: Encoding;
   shape: ShapeType;
   dotType: DotType;
+  dotScale: number;
+  dotRoundness: number;
+  dotRotation: number;
   size: number;
   margin: number;
   dotColor: string;

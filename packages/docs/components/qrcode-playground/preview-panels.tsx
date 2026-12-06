@@ -16,7 +16,7 @@ import {
 } from '@heroui/react';
 import { ArrowDownToLine, Check, CheckCircle2, Copy, ScanLine, Timer, Upload } from 'lucide-react';
 import { formats } from './constants';
-import { getOverlayShape } from './annotate';
+import { getOverlayShape, getOverlayStrokeWidth } from './annotate';
 import { ResultBlock } from './shared-controls';
 import type { OutputFormat, ScanDetails } from './types';
 import { formatMegabytes } from './utils';
@@ -27,30 +27,32 @@ function ScanOverlay({ details }: { details: ScanDetails[] }) {
   const { width = 0, height = 0 } = details[0] ?? {};
   if (!width || !height || !details.length) return null;
 
-  const strokeWidth = Math.max(2, Math.max(width, height) * 0.007);
   const shapeProps = {
-    fill: 'currentColor',
-    stroke: 'currentColor',
+    fill: '#22c55e',
+    fillOpacity: 0.12,
+    stroke: '#22c55e',
     strokeLinejoin: 'round' as const,
-    strokeWidth,
   };
 
   return (
     <svg
       aria-hidden
-      className="pointer-events-none absolute inset-0 h-full w-full text-green-500/15 drop-shadow-[0_0_6px_rgb(34_197_94_/_0.55)]"
+      className="pointer-events-none absolute inset-0 h-full w-full"
       preserveAspectRatio="none"
       viewBox={`0 0 ${width} ${height}`}
     >
       {details.map((detail, index) => {
         const shape = getOverlayShape(detail);
         if (!shape) return null;
+        const strokeWidth = getOverlayStrokeWidth(shape);
+        if (!strokeWidth) return null;
         return shape.kind === 'circle' ? (
-          <circle key={index} cx={shape.cx} cy={shape.cy} r={shape.r} {...shapeProps} />
+          <circle key={index} cx={shape.cx} cy={shape.cy} r={shape.r} strokeWidth={strokeWidth} {...shapeProps} />
         ) : (
           <polygon
             key={index}
             points={shape.points.map((point) => `${point.x},${point.y}`).join(' ')}
+            strokeWidth={strokeWidth}
             {...shapeProps}
           />
         );

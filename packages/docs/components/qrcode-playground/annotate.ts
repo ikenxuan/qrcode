@@ -87,6 +87,18 @@ export function getOverlayShape(details: ScanDetails): OverlayShape | null {
   return { kind: 'polygon', points };
 }
 
+/** 线宽占码区短边的 2%，不设像素下限，避免大截图里的小码被粗线遮住。 */
+export function getOverlayStrokeWidth(shape: OverlayShape): number {
+  const size = shape.kind === 'circle'
+    ? shape.r * 2
+    : Math.min(...shape.points.map((point, index) => {
+      const next = shape.points[(index + 1) % shape.points.length];
+      return Math.hypot(next.x - point.x, next.y - point.y);
+    }));
+
+  return Number.isFinite(size) && size > 0 ? size * 0.02 : 0;
+}
+
 function loadImage(source: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const image = new Image();
@@ -121,15 +133,14 @@ export async function createAnnotatedImage(source: string, details: ScanDetails[
   for (const detail of details) {
     const shape = getOverlayShape(detail);
     if (!shape) continue;
-    const strokeWidth = Math.max(2, Math.max(width, height) * 0.007);
+    const strokeWidth = getOverlayStrokeWidth(shape);
+    if (!strokeWidth) continue;
 
     context.save();
     context.lineJoin = 'round';
     context.lineWidth = strokeWidth;
     context.strokeStyle = '#22c55e';
     context.fillStyle = 'rgba(34, 197, 94, 0.12)';
-    context.shadowColor = 'rgba(34, 197, 94, 0.55)';
-    context.shadowBlur = Math.max(6, strokeWidth * 3);
 
     context.beginPath();
     if (shape.kind === 'circle') {

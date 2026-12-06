@@ -1,10 +1,11 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { gsap } from 'gsap';
 import { Button, Description, Disclosure, Radio, RadioGroup, useIsomorphicLayoutEffect } from '@heroui/react';
 import { ChevronDown } from 'lucide-react';
 import { getInitialSlotValue, getPresetSections, getSlotValueOnCollapse } from './preset-picker-utils';
+import type { QRCodeOptions } from './types';
 
 export interface VisualPreset<T extends string> {
   value: T;
@@ -13,6 +14,41 @@ export interface VisualPreset<T extends string> {
   foreground: string;
   background: string;
   accent: string;
+  qrOptions?: QRCodeOptions;
+}
+
+const thumbnailCache = new Map<string, string>();
+
+function PresetThumbnail({ options }: { options: QRCodeOptions }) {
+  const signature = JSON.stringify(options);
+  const [generated, setGenerated] = useState<{ signature: string; src: string } | null>(null);
+  const src = thumbnailCache.get(signature) ?? (generated?.signature === signature ? generated.src : undefined);
+
+  useEffect(() => {
+    let active = true;
+    const cached = thumbnailCache.get(signature);
+
+    // 采用实际生成器的 SVG，每张卡片都呈现该预设自己的点阵与定位角。
+    const thumbnailOptions = JSON.parse(signature) as QRCodeOptions;
+    // 缓存可能在 render 后、effect 前被旧实例填充，命中时也通知当前实例更新。
+    const thumbnail = cached
+      ? Promise.resolve(cached)
+      : import('@ikenxuan/qrcode/browser')
+          .then((qr) => qr.generateSvg({ ...thumbnailOptions, data: 'QR ART', size: 112, margin: 8 }))
+          .then((svg) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`);
+
+    thumbnail
+      .then((url) => {
+        thumbnailCache.set(signature, url);
+        if (active) setGenerated({ signature, src: url });
+      })
+      .catch(() => { /* 保留底色和文字，二维码工作区仍单独报告生成错误。 */ });
+
+    return () => { active = false; };
+  }, [signature]);
+
+  // eslint-disable-next-line next/no-img-element -- SVG is generated locally and stored in a data URI.
+  return src ? <img alt="" aria-hidden="true" className="size-14 object-contain sm:size-16" height={112} src={src} width={112} /> : <span aria-hidden="true" className="size-14 sm:size-16" />;
 }
 
 export function PresetPicker<T extends string>({
@@ -91,7 +127,11 @@ export function PresetPicker<T extends string>({
             {({ isSelected }) => isSelected ? <span className="size-2 rounded-full bg-rust" /> : null}
           </Radio.Indicator>
         </Radio.Control>
-        <svg
+        {option.qrOptions ? (
+          <div aria-hidden="true" className="flex min-h-14 w-full items-center justify-center overflow-hidden rounded-lg sm:min-h-16">
+            <PresetThumbnail options={option.qrOptions} />
+          </div>
+        ) : <svg
           aria-hidden="true"
           className="block max-h-14 aspect-[112/58] w-full overflow-hidden rounded-lg sm:max-h-none"
           viewBox="0 0 112 58"
@@ -109,7 +149,7 @@ export function PresetPicker<T extends string>({
             />
           )}
           <circle cx="99" cy="45" fill={option.accent} r="5" />
-        </svg>
+        </svg>}
         <span className="min-w-0 truncate px-1 text-center text-[11px] font-medium text-foreground sm:text-xs">{option.label}</span>
       </Radio.Content>
       {option.description ? <Description className="sr-only">{option.description}</Description> : null}

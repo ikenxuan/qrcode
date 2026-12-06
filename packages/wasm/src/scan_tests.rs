@@ -442,6 +442,9 @@ fn finds_styled_qr_with_gradient_and_rounded_modules() {
         shape: None,
         dots_options: Some(crate::DotsOpts {
             dot_type: "extra-rounded".to_owned(),
+            scale: None,
+            roundness: None,
+            rotation: None,
             color: None,
             gradient: Some(crate::GradientOpts {
                 color_from: "#23395d".to_owned(),

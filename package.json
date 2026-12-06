@@ -6,6 +6,7 @@
     "build:core": "pnpm --filter @ikenxuan/qrcode build",
     "build:docs": "pnpm build && pnpm --filter docs build",
     "test:dy-styles": "pnpm --filter @ikenxuan/qrcode test:dy-styles",
+    "test:qr-art": "pnpm --filter @ikenxuan/qrcode test:qr-art",
     "docs:dev": "pnpm --filter docs dev",
     "docs:dev:https": "pnpm --filter docs dev:https",
     "docs:build": "pnpm --filter docs build",

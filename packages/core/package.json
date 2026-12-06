@@ -25,6 +25,7 @@
     "build": "tsdown && pnpm run typecheck && pnpm run test",
     "test": "vitest run",
     "test:dy-styles": "vitest run test/dy-styles.test.ts",
+    "test:qr-art": "vitest run test/qr-art.test.ts",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
     "bench": "node --expose-gc benchmark/run.ts",
@@ -64,5 +65,5 @@
     "vite-plugin-wasm": "^3.6.0",
     "vitest": "^5.0.5"
   },
-  "timestamp": "2026-12-06 09:08:38"
+  "timestamp": "2026-12-06 10:34:08"
 }

@@ -176,12 +176,25 @@ options;
 | `size` | 二维码尺寸，单位像素，默认 `300`。 |
 | `margin` | 二维码外边距，单位像素。 |
 | `shape` | 整体形状，方形或圆形。 |
-| `dotsOptions` | 点阵样式、颜色或渐变。 |
+| `dotsOptions` | 18 种点阵样式、密度、圆润度、旋转、颜色或渐变。 |
 | `cornersSquareOptions` | 定位角外层方块样式。 |
 | `cornersDotOptions` | 定位角内部点样式。 |
 | `backgroundOptions` | 背景色、透明背景、背景渐变和圆角。 |
 | `image` | Logo 图片二进制数据。 |
 | `imageOptions` | Logo 尺寸、留白、圆角和背景点阵处理。 |
+
+## DotsOptions
+
+| 字段 | 类型 / 默认值 | 说明 |
+| --- | --- | --- |
+| `dotType` | `DotType` | 点阵几何，支持原有六种和 12 种艺术样式。 |
+| `scale` | `number` / `1` | 码点占方格比例，范围 `0.65`～`1`；保持原采样中心。 |
+| `roundness` | `number` / `0.5` | 艺术纹样的圆润或饱满程度，范围 `0`～`1`；菱形、六边形和原有六种点阵不使用。 |
+| `rotation` | `number` / `0` | 旋转角度（度），接受任意有限数；几何自动缩进原方格。 |
+| `color` | `CSSColor` | 纯色。 |
+| `gradient` | `Gradient` | 渐变 `{ colorFrom, colorTo }`，优先于纯色。 |
+
+`scale` 和 `roundness` 超出范围、任一几何参数为 `NaN` 或无穷大会抛出带字段名的错误。
 
 ## DyCodeOptions
 
@@ -293,11 +306,34 @@ options.imageOptions;
 | `DotType.Classy` | `'classy'` |
 | `DotType.ClassyRounded` | `'classy-rounded'` |
 | `DotType.ExtraRounded` | `'extra-rounded'` |
+| `DotType.Diamond` | `'diamond'` |
+| `DotType.Mosaic` | `'mosaic'` |
+| `DotType.Stripe` | `'stripe'` |
+| `DotType.Woven` | `'woven'` |
+| `DotType.Circuit` | `'circuit'` |
+| `DotType.Petal` | `'petal'` |
+| `DotType.Cross` | `'cross'` |
+| `DotType.Hexagon` | `'hexagon'` |
+| `DotType.Beads` | `'beads'` |
+| `DotType.Star` | `'star'` |
+| `DotType.Leaf` | `'leaf'` |
+| `DotType.Sparkle` | `'sparkle'` |
 | `CornerSquareType.Square` | `'square'` |
 | `CornerSquareType.Dot` | `'dot'` |
 | `CornerSquareType.ExtraRounded` | `'extra-rounded'` |
+| `CornerSquareType.Rounded` | `'rounded'` |
+| `CornerSquareType.Classy` | `'classy'` |
+| `CornerSquareType.Leaf` | `'leaf'` |
+| `CornerSquareType.Cut` | `'cut'` |
+| `CornerSquareType.Stitched` | `'stitched'` |
 | `CornerDotType.Square` | `'square'` |
 | `CornerDotType.Dot` | `'dot'` |
+| `CornerDotType.Rounded` | `'rounded'` |
+| `CornerDotType.Diamond` | `'diamond'` |
+| `CornerDotType.Leaf` | `'leaf'` |
+| `CornerDotType.Star` | `'star'` |
+| `CornerDotType.Cross` | `'cross'` |
+| `CornerDotType.Classy` | `'classy'` |
 | `ShapeType.Square` | `'square'` |
 | `ShapeType.Circle` | `'circle'` |
 | `DyModuleStyle.Rounded` | `'rounded'` |

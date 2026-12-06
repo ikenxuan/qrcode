@@ -11,7 +11,7 @@
     "types:check": "fumadocs-mdx && next typegen && tsc --noEmit",
     "postinstall": "fumadocs-mdx",
     "lint": "oxlint",
-    "test": "node --test tests/camera-utils.test.ts tests/interaction-utils.test.ts tests/preset-picker-utils.test.ts tests/scan-geometry.test.ts tests/scan-loop.test.ts tests/dev-https.test.mjs"
+    "test": "node --test tests/annotate.test.ts tests/camera-utils.test.ts tests/interaction-utils.test.ts tests/preset-picker-utils.test.ts tests/scan-geometry.test.ts tests/scan-loop.test.ts tests/dev-https.test.mjs"
   },
   "dependencies": {
     "@heroui/react": "^3.2.6",

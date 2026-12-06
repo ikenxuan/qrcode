@@ -17,6 +17,9 @@ export function buildQRCodeOptions(state: PlaygroundState, logoBytes: Uint8Array
     shape: state.shape,
     dotsOptions: {
       dotType: state.dotType,
+      scale: state.dotScale,
+      roundness: state.dotRoundness,
+      rotation: state.dotRotation,
       ...colorOrGradient(state.useDotGradient, state.dotColor, state.dotGradientTo),
     },
     cornersSquareOptions: {

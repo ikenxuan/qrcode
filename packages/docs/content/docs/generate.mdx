@@ -86,6 +86,45 @@ image.byteLength;
 //    ^?
 ```
 
+## 艺术点阵
+
+工作台提供 **32 套普通码预设**，包括菱钻切面、包豪斯拼贴、黑胶节拍、靛蓝编织、青铜电路、梅影花瓣、十字织绣、蜂巢琥珀、珍珠星轨、星芒海报、竹叶青与雪花银蓝 12 套艺术方案。点阵、定位外框和内点可以独立组合。
+
+```ts twoslash title="woven-art.ts" lineNumbers
+import { generate, scan } from '@ikenxuan/qrcode';
+
+const png = await generate({
+  data: 'https://example.com/art',
+  size: 360,
+  margin: 24,
+  dotsOptions: {
+    dotType: 'woven',
+    scale: 0.96,
+    roundness: 0.3,
+    rotation: 0,
+    gradient: { colorFrom: '#293c6a', colorTo: '#5c346f' },
+  },
+  cornersSquareOptions: { cornerType: 'stitched', color: '#293c6a' },
+  cornersDotOptions: { cornerType: 'cross', color: '#5c346f' },
+  backgroundOptions: { color: '#f5f4fb' },
+}, 'png');
+
+const texts = await scan(png);
+//    ^?
+```
+
+| 风格 | `dotType` |
+| --- | --- |
+| 几何切面 | `diamond` 菱钻、`mosaic` 拼贴方砖、`hexagon` 蜂巢六边形 |
+| 线条与连接 | `stripe` 胶囊条纹、`woven` 交错编织、`circuit` 电路节点、`beads` 连线珍珠 |
+| 植物与纹样 | `petal` 四瓣花、`cross` 十字绣、`star` 五角星、`leaf` 竹叶、`sparkle` 四角星芒 |
+
+`scale` 控制密度（`0.65`～`1`，默认 `1`），`roundness` 控制艺术纹样圆润度（`0`～`1`，默认 `0.5`），`rotation` 控制方向（度，默认 `0`）。菱形、六边形和原有六种点阵不使用 `roundness`。旋转后的码点自动缩进原方格；码点更细时，可增大输出尺寸并扫描自检。
+
+定位外框新增 `rounded` 小圆角、`classy` 斜角花窗、`leaf` 叶形、`cut` 八角切面、`stitched` 缝线；定位内点新增 `rounded`、`diamond`、`leaf`、`star`、`cross`、`classy`。与已有选项一起，共有 18 种点阵、8 种外框和 8 种内点。
+
+艺术点阵继续支持独立颜色、渐变、透明背景、圆形轮廓和中心 Logo。Node、浏览器、同步与异步方法使用相同配置。
+
 ## Logo 嵌入
 
 `image` 接收 Logo 图片二进制，`imageOptions` 控制 Logo 比例、留白、圆角以及是否隐藏 Logo 区域下方点阵。
