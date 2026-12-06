@@ -11,6 +11,8 @@ export type CornerDotType = import('@ikenxuan/qrcode/browser').CornerDotType;
 export type ShapeType = import('@ikenxuan/qrcode/browser').ShapeType;
 export type DyModuleStyle = import('@ikenxuan/qrcode/browser').DyModuleStyle;
 export type DyFrameStyle = import('@ikenxuan/qrcode/browser').DyFrameStyle;
+export type DyFinderStyle = import('@ikenxuan/qrcode/browser').DyFinderStyle;
+export type DyFinderDotStyle = import('@ikenxuan/qrcode/browser').DyFinderDotStyle;
 export type DyCodeOptions = import('@ikenxuan/qrcode/browser').DyCodeOptions;
 
 /** 工作台生成的码类型。 */
@@ -89,6 +91,25 @@ export interface PlaygroundState {
   dyModuleStyle: DyModuleStyle;
   /** 抖音码圆角模块的圆角半径。 */
   dyModuleRadius: number;
+  dyModuleScale: number;
+  dyModuleGap: number;
+  dyUseModuleColor: boolean;
+  dyModuleColor: string;
+  dyUseModuleGradient: boolean;
+  dyModuleGradientTo: string;
+  dyFinderStyle: DyFinderStyle;
+  dyFinderWidth: number;
+  dyFinderRadius: number;
+  dyUseFinderColor: boolean;
+  dyFinderColor: string;
+  dyFinderDotStyle: DyFinderDotStyle;
+  dyFinderDotRadius: number;
+  dyUseFinderDotColor: boolean;
+  dyFinderDotColor: string;
+  dyUseCenterColor: boolean;
+  dyCenterColor: string;
+  dyUseLogoColor: boolean;
+  dyLogoColor: string;
   /** 是否绘制抖音码外圈装饰。 */
   dyFrame: boolean;
   /** 抖音码外圈样式。 */
@@ -101,6 +122,10 @@ export interface PlaygroundState {
   dyFrameSpan: number;
   /** 抖音码分段式外圈的元素数量。 */
   dyFrameCount: number;
+  dyFrameRotation: number;
+  dyFrameGap: number;
+  dyUseFrameColor: boolean;
+  dyFrameColor: string;
   /** 是否绘制抖音码中心播放图标。 */
   dyLogo: boolean;
   /** 是否绘制抖音码右上角图片槽位。 */
@@ -122,22 +147,7 @@ export type PresetStyle = Omit<
   | 'content'
   | 'format'
   | 'encoding'
-  | 'dySize'
-  | 'dyMargin'
-  | 'dyDarkColor'
-  | 'dyLightColor'
-  | 'dyTransparent'
-  | 'dyModuleStyle'
-  | 'dyModuleRadius'
-  | 'dyFrame'
-  | 'dyFrameStyle'
-  | 'dyFrameWidth'
-  | 'dyFrameRadius'
-  | 'dyFrameSpan'
-  | 'dyFrameCount'
-  | 'dyLogo'
-  | 'dyBadge'
-  | 'dyBadgeRadius'
+  | keyof DyPresetStyle
 >;
 
 export interface PresetOption {
@@ -158,26 +168,20 @@ export type DyPresetKey =
   | 'sakura'
   | 'sunset'
   | 'grape'
-  | 'high-contrast';
+  | 'high-contrast'
+  | 'pearl'
+  | 'diamond-cut'
+  | 'petal'
+  | 'ripple'
+  | 'woven'
+  | 'radar'
+  | 'halo'
+  | 'mosaic'
+  | 'jade'
+  | 'blueprint';
 
 /** 抖音码预设只覆盖外观字段。 */
-export interface DyPresetStyle {
-  dySize: number;
-  dyMargin: number;
-  dyDarkColor: string;
-  dyLightColor: string;
-  dyTransparent: boolean;
-  dyModuleStyle: DyModuleStyle;
-  dyModuleRadius: number;
-  dyFrame: boolean;
-  dyFrameStyle: DyFrameStyle;
-  dyFrameWidth: number;
-  dyFrameRadius: number;
-  dyFrameSpan: number;
-  dyFrameCount: number;
-  dyLogo: boolean;
-  dyBadgeRadius: number;
-}
+export type DyPresetStyle = Pick<PlaygroundState, Extract<keyof PlaygroundState, `dy${string}`>>;
 
 export interface DyPresetOption extends SelectOption<DyPresetKey> {
   style: DyPresetStyle;

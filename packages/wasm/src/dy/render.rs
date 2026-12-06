@@ -3,8 +3,8 @@
 //! 固定结构（始终绘制）：
 //!
 //! - 深色中心圆盘，同时是解码器的定位锚点；
-//! - 四条数据环，模块为沿切向的环形扇区，相邻的 1 合并成长弧；
-//! - 三个定位圆环，位于 45° / 135° / 225°。
+//! - 三至五条数据环，码点形状可选，采样位置固定；
+//! - 三个定位标记，位于 45° / 135° / 225°，外框和内部点可独立定制。
 //!
 //! 只影响观感、不影响协议的元素：
 //!
@@ -13,7 +13,9 @@
 //! - 右上角圆形图片槽位（`badge` + `badge_image`）；
 //! - 前景色 / 背景色、透明背景、模块形状与圆角。
 
+use std::collections::hash_map::DefaultHasher;
 use std::fmt::Write as _;
+use std::hash::{Hash, Hasher};
 use std::io::Cursor;
 
 use base64::Engine as _;
@@ -24,6 +26,10 @@ use crate::color::parse_color;
 
 use super::encoder::EncodedCode;
 use super::layout::{DISK_RADIUS, DISK_RADIUS_5, MAX_RINGS, RING_MODULES, RING_RADII_5};
+
+#[path = "render_shapes.rs"]
+mod shapes;
+use shapes::{draw_finder, draw_frame_marker, draw_module_points, draw_wave_frame};
 
 /// 官方作品分享码使用的深色。
 const DARK_COLOR: &str = "#161823";
@@ -58,7 +64,7 @@ const LOGO_TRIANGLE_WIDTH: f64 = 2.2;
 /// 各数据环模块的径向厚度（设计单位）。
 const MODULE_THICKNESS: [f64; MAX_RINGS] = [5.2, 3.1, 3.1, 3.1, 3.1];
 
-/// 单个模块在切向上与相邻模块之间保留的角向间隙（弧度）。
+/// 单个模块在切向上与相邻模块之间保留的角向间隙（度）。
 const MODULE_ANGULAR_GAP_DEG: f64 = 0.18;
 
 /// 模块圆角半径（设计单位）。
@@ -82,23 +88,40 @@ pub struct RenderOptions {
     pub light_color: String,
     /// 是否输出透明背景。开启后不再绘制背景矩形。
     pub transparent: bool,
-    /// 数据模块形状：`rounded` / `square` / `pill`。
+    /// 数据模块形状，保持各模块中心采样点不变。
     pub module_style: String,
     /// `rounded` 模式的圆角半径（设计单位）。
     pub module_radius: f64,
+    pub module_scale: f64,
+    pub module_gap: f64,
+    pub module_color: Option<String>,
+    pub module_gradient: Option<(String, String)>,
+    pub finder_style: String,
+    pub finder_width: f64,
+    pub finder_radius: f64,
+    pub finder_color: Option<String>,
+    pub finder_dot_style: String,
+    pub finder_dot_radius: f64,
+    pub finder_dot_color: Option<String>,
+    pub center_color: Option<String>,
+    pub logo_color: Option<String>,
     /// 是否绘制外圈装饰。
     pub frame: bool,
     /// 外圈样式：`arcs` / `ring` / `dashes` / `dots` / `ticks` / `double` /
-    /// `segments` / `spark` / `orbit` / `gear`。
+    /// `segments` / `spark` / `orbit` / `gear` / `petals` / `diamonds` /
+    /// `wave` / `braid` / `radar` / `dotted-ring`。
     pub frame_style: String,
     /// 外圈径向宽度（设计单位）。
     pub frame_width: f64,
-    /// 外圈端点的圆角半径（设计单位）；`ring` / `double` 不受影响。
+    /// 外圈端点的圆角半径（设计单位）；圆环类在缺口处同样生效。
     pub frame_radius: f64,
     /// `arcs` 样式每段弧的角度（度）。
     pub frame_span: f64,
-    /// `dashes` / `dots` / `ticks` 样式的元素数量。
+    /// 分段元素数量或波峰数；`arcs` / `ring` / `double` 不使用。
     pub frame_count: u32,
+    pub frame_rotation: f64,
+    pub frame_gap: f64,
+    pub frame_color: Option<String>,
     /// 是否绘制中心播放图标。提供 `center_image` 时由图片替代。
     pub logo: bool,
     /// 覆盖中心圆盘的圆形图片；提供后不再绘制播放图标。
@@ -122,12 +145,28 @@ impl Default for RenderOptions {
             transparent: false,
             module_style: "rounded".to_string(),
             module_radius: MODULE_CORNER_RADIUS,
+            module_scale: 1.0,
+            module_gap: MODULE_ANGULAR_GAP_DEG,
+            module_color: None,
+            module_gradient: None,
+            finder_style: "ring".to_string(),
+            finder_width: FINDER_RING_WIDTH,
+            finder_radius: 5.0,
+            finder_color: None,
+            finder_dot_style: "circle".to_string(),
+            finder_dot_radius: FINDER_DOT_RADIUS,
+            finder_dot_color: None,
+            center_color: None,
+            logo_color: None,
             frame: true,
             frame_style: "arcs".to_string(),
             frame_width: FRAME_WIDTH,
             frame_radius: 0.0,
             frame_span: FRAME_SPAN,
             frame_count: FRAME_COUNT,
+            frame_rotation: 0.0,
+            frame_gap: 1.0,
+            frame_color: None,
             logo: true,
             center_image: None,
             badge: true,
@@ -208,11 +247,61 @@ fn validate(options: &RenderOptions) -> Result<(), String> {
     if options.light_color.trim().is_empty() {
         return Err("lightColor 必须是非空颜色字符串".to_string());
     }
-    if !matches!(options.module_style.as_str(), "rounded" | "square" | "pill") {
-        return Err("moduleStyle 必须是 \"rounded\"、\"square\" 或 \"pill\"".to_string());
+    if !matches!(
+        options.module_style.as_str(),
+        "rounded" | "square" | "pill" | "dots" | "diamond" | "radial" | "beads"
+    ) {
+        return Err(
+            "moduleStyle 必须是 rounded / square / pill / dots / diamond / radial / beads"
+                .to_string(),
+        );
     }
     if !options.module_radius.is_finite() || options.module_radius < 0.0 {
         return Err("moduleRadius 必须是非负数".to_string());
+    }
+    for (name, value, min, max) in [
+        ("moduleScale", options.module_scale, 0.85, 1.15),
+        ("moduleGap", options.module_gap, 0.0, 0.45),
+        ("finderWidth", options.finder_width, 2.5, 4.5),
+        ("finderRadius", options.finder_radius, 0.0, 9.0),
+        ("finderDotRadius", options.finder_dot_radius, 2.0, 3.5),
+        ("frameGap", options.frame_gap, 0.0, 5.0),
+    ] {
+        if !value.is_finite() || !(min..=max).contains(&value) {
+            return Err(format!("{name} 必须在 {min}..{max} 之间"));
+        }
+    }
+    if !options.frame_rotation.is_finite() {
+        return Err("frameRotation 必须是有限数".to_string());
+    }
+    if !matches!(
+        options.finder_style.as_str(),
+        "ring" | "rounded" | "square" | "diamond" | "hexagon"
+    ) {
+        return Err("finderStyle 必须是 ring / rounded / square / diamond / hexagon".to_string());
+    }
+    if !matches!(
+        options.finder_dot_style.as_str(),
+        "circle" | "square" | "diamond"
+    ) {
+        return Err("finderDotStyle 必须是 circle / square / diamond".to_string());
+    }
+    for (name, color) in [
+        ("moduleColor", &options.module_color),
+        ("finderColor", &options.finder_color),
+        ("finderDotColor", &options.finder_dot_color),
+        ("frameColor", &options.frame_color),
+        ("centerColor", &options.center_color),
+        ("logoColor", &options.logo_color),
+    ] {
+        if color.as_ref().is_some_and(|value| value.trim().is_empty()) {
+            return Err(format!("{name} 必须是非空颜色字符串"));
+        }
+    }
+    if let Some((from, to)) = &options.module_gradient {
+        if from.trim().is_empty() || to.trim().is_empty() {
+            return Err("moduleGradient 的 colorFrom 和 colorTo 必须是非空颜色字符串".to_string());
+        }
     }
     if !matches!(
         options.frame_style.as_str(),
@@ -226,10 +315,17 @@ fn validate(options: &RenderOptions) -> Result<(), String> {
             | "spark"
             | "orbit"
             | "gear"
+            | "petals"
+            | "diamonds"
+            | "wave"
+            | "braid"
+            | "radar"
+            | "dotted-ring"
     ) {
         return Err(
             "frameStyle 必须是 \"arcs\"、\"ring\"、\"dashes\"、\"dots\"、\"ticks\"、\"double\"、\
-             \"segments\"、\"spark\"、\"orbit\" 或 \"gear\""
+             \"segments\"、\"spark\"、\"orbit\"、\"gear\"、\"petals\"、\"diamonds\"、\
+             \"wave\"、\"braid\"、\"radar\" 或 \"dotted-ring\""
                 .to_string(),
         );
     }
@@ -283,6 +379,18 @@ fn build_svg(
 ) -> Result<SvgOutput, String> {
     let dark = color_css(&options.dark_color);
     let light = color_css(&options.light_color);
+    let region_color = |color: &Option<String>, fallback: &str| {
+        color
+            .as_deref()
+            .map(color_css)
+            .unwrap_or_else(|| fallback.to_string())
+    };
+    let module_color = region_color(&options.module_color, &dark);
+    let finder_color = region_color(&options.finder_color, &dark);
+    let finder_dot_color = region_color(&options.finder_dot_color, &finder_color);
+    let frame_color = region_color(&options.frame_color, &dark);
+    let center_color = region_color(&options.center_color, &dark);
+    let logo_color = region_color(&options.logo_color, &light);
     let cx = size as f64 / 2.0;
     let cy = size as f64 / 2.0;
 
@@ -299,9 +407,23 @@ fn build_svg(
         );
     }
 
+    let module_color = if let Some((from, to)) = &options.module_gradient {
+        let _ = write!(
+            svg,
+            "<defs><linearGradient id=\"dy-modules\" gradientUnits=\"userSpaceOnUse\" \
+             x1=\"0\" y1=\"0\" x2=\"{size}\" y2=\"{size}\"><stop stop-color=\"{}\"/>\
+             <stop offset=\"1\" stop-color=\"{}\"/></linearGradient></defs>",
+            color_css(from),
+            color_css(to)
+        );
+        "url(#dy-modules)".to_string()
+    } else {
+        module_color
+    };
+
     // 外圈装饰。数据全部位于内圈，外圈只影响观感，可以自由换样式。
     if options.frame {
-        draw_frame(&mut svg, options, &dark, cx, cy, scale);
+        draw_frame(&mut svg, options, &frame_color, cx, cy, scale);
     }
 
     // 数据环：把连续的 1 合并成一条切向短条。
@@ -309,11 +431,31 @@ fn build_svg(
     for ring in 0..encoded.rings.len() {
         let bits = &encoded.rings[ring];
         let radius = RING_RADII_5[ring] * scale;
-        let thickness = MODULE_THICKNESS[ring] * scale;
+        let thickness = MODULE_THICKNESS[ring] * scale * options.module_scale;
+        let separate = matches!(options.module_style.as_str(), "dots" | "diamond" | "radial");
+        if separate {
+            draw_module_points(
+                &mut svg,
+                bits,
+                options,
+                &module_color,
+                cx,
+                cy,
+                radius,
+                thickness,
+                module_arc,
+            );
+            continue;
+        }
+        let arc_thickness = if options.module_style == "beads" {
+            thickness * 0.55
+        } else {
+            thickness
+        };
         let corner_radius = match options.module_style.as_str() {
             "square" => 0.0,
-            "pill" => thickness / 2.0,
-            _ => (options.module_radius * scale).min(thickness / 2.0),
+            "pill" | "beads" => arc_thickness / 2.0,
+            _ => (options.module_radius * scale).min(arc_thickness / 2.0),
         };
 
         let offset = bits.iter().position(|&bit| bit == 0).unwrap_or(0);
@@ -333,27 +475,28 @@ fn build_svg(
             if length == RING_MODULES {
                 let _ = write!(
                     svg,
-                    "<circle cx=\"{}\" cy=\"{}\" r=\"{}\" fill=\"none\" stroke=\"{dark}\" \
+                    "<circle cx=\"{}\" cy=\"{}\" r=\"{}\" fill=\"none\" stroke=\"{module_color}\" \
                      stroke-width=\"{}\"/>",
                     svg_number(cx),
                     svg_number(cy),
                     svg_number(radius),
-                    svg_number(thickness),
+                    svg_number(arc_thickness),
                 );
             } else {
-                let gap = MODULE_ANGULAR_GAP_DEG
+                let gap = options
+                    .module_gap
                     .to_radians()
                     .min(length as f64 * module_arc / 4.0);
                 let start_angle = (offset + position) as f64 * module_arc + gap;
                 let end_angle = (offset + position + length) as f64 * module_arc - gap;
                 let _ = write!(
                     svg,
-                    "<path d=\"{}\" fill=\"{dark}\"/>",
+                    "<path d=\"{}\" fill=\"{module_color}\"/>",
                     module_path(
                         cx,
                         cy,
                         radius,
-                        thickness,
+                        arc_thickness,
                         start_angle,
                         end_angle,
                         corner_radius
@@ -362,6 +505,19 @@ fn build_svg(
             }
             position += length;
         }
+        if options.module_style == "beads" {
+            draw_module_points(
+                &mut svg,
+                bits,
+                options,
+                &module_color,
+                cx,
+                cy,
+                radius,
+                thickness,
+                module_arc,
+            );
+        }
     }
 
     // 中心圆盘和播放图标。圆盘同时是解码器的定位锚点。
@@ -369,7 +525,7 @@ fn build_svg(
     let disk_radius = center_disk_radius(encoded);
     let _ = write!(
         svg,
-        "<circle cx=\"{}\" cy=\"{}\" r=\"{}\" fill=\"{dark}\"/>",
+        "<circle cx=\"{}\" cy=\"{}\" r=\"{}\" fill=\"{center_color}\"/>",
         svg_number(cx),
         svg_number(cy),
         svg_number(disk_radius * scale),
@@ -413,7 +569,7 @@ fn build_svg(
     } else if options.logo {
         let _ = write!(
             svg,
-            "<circle cx=\"{}\" cy=\"{}\" r=\"{}\" fill=\"none\" stroke=\"{light}\" \
+            "<circle cx=\"{}\" cy=\"{}\" r=\"{}\" fill=\"none\" stroke=\"{logo_color}\" \
              stroke-width=\"{}\"/>",
             svg_number(cx),
             svg_number(cy),
@@ -432,7 +588,7 @@ fn build_svg(
             .collect::<Vec<_>>();
         let _ = write!(
             svg,
-            "<path d=\"M {} L {} L {} Z\" fill=\"none\" stroke=\"{light}\" \
+            "<path d=\"M {} L {} L {} Z\" fill=\"none\" stroke=\"{logo_color}\" \
              stroke-width=\"{}\" stroke-linejoin=\"round\"/>",
             triangle[0],
             triangle[1],
@@ -446,21 +602,14 @@ fn build_svg(
         let angle = angle_deg.to_radians();
         let fx = cx + FINDER_DISTANCE * scale * angle.cos();
         let fy = cy + FINDER_DISTANCE * scale * angle.sin();
-        let _ = write!(
-            svg,
-            "<circle cx=\"{}\" cy=\"{}\" r=\"{}\" fill=\"none\" stroke=\"{dark}\" \
-             stroke-width=\"{}\"/>",
-            svg_number(fx),
-            svg_number(fy),
-            svg_number(FINDER_RING_RADIUS * scale),
-            svg_number(FINDER_RING_WIDTH * scale),
-        );
-        let _ = write!(
-            svg,
-            "<circle cx=\"{}\" cy=\"{}\" r=\"{}\" fill=\"{dark}\"/>",
-            svg_number(fx),
-            svg_number(fy),
-            svg_number(FINDER_DOT_RADIUS * scale),
+        draw_finder(
+            &mut svg,
+            options,
+            &finder_color,
+            &finder_dot_color,
+            fx,
+            fy,
+            scale,
         );
     }
 
@@ -504,6 +653,27 @@ fn build_svg(
         None
     };
     svg.push_str("</svg>");
+
+    if options.module_gradient.is_some()
+        || (embed_badge && (options.center_image.is_some() || badge_center.is_some()))
+    {
+        // 同一页面上的内联 SVG 共用 ID 空间。按内容添加后缀，避免渐变和图片裁剪互相引用；
+        // 相同配置和内容仍生成相同输出，重复的资源定义也完全一致。
+        let mut hasher = DefaultHasher::new();
+        svg.hash(&mut hasher);
+        let namespace = format!("{:016x}", hasher.finish());
+        for resource in ["dy-modules", "dy-center-clip", "dy-badge-clip"] {
+            svg = svg
+                .replace(
+                    &format!("id=\"{resource}\""),
+                    &format!("id=\"{resource}-{namespace}\""),
+                )
+                .replace(
+                    &format!("url(#{resource})"),
+                    &format!("url(#{resource}-{namespace})"),
+                );
+        }
+    }
 
     Ok(SvgOutput { svg, badge_center })
 }
@@ -598,6 +768,7 @@ fn draw_frame(svg: &mut String, options: &RenderOptions, dark: &str, cx: f64, cy
     let mid = outer - width / 2.0;
     let corner = options.frame_radius.min(width / 2.0);
     let count = options.frame_count.clamp(4, 120);
+    let rotation = options.frame_rotation.rem_euclid(360.0);
 
     match options.frame_style.as_str() {
         "ring" => {
@@ -628,7 +799,7 @@ fn draw_frame(svg: &mut String, options: &RenderOptions, dark: &str, cx: f64, cy
             let span = step * 0.36;
             let tooth_mid = inner + band / 2.0;
             for index in 0..count {
-                let center = index as f64 * step;
+                let center = index as f64 * step + rotation;
                 if frame_conflicts(options, center, span / 2.0) {
                     continue;
                 }
@@ -661,7 +832,7 @@ fn draw_frame(svg: &mut String, options: &RenderOptions, dark: &str, cx: f64, cy
             for (row_radius, offset) in rows {
                 let half_deg = (dot_radius / row_radius).asin().to_degrees();
                 for index in 0..count {
-                    let center = index as f64 * step + offset;
+                    let center = index as f64 * step + offset + rotation;
                     if frame_conflicts(options, center, half_deg) {
                         continue;
                     }
@@ -676,10 +847,62 @@ fn draw_frame(svg: &mut String, options: &RenderOptions, dark: &str, cx: f64, cy
                 }
             }
         }
+        "petals" | "diamonds" | "radar" | "dotted-ring" => {
+            if matches!(options.frame_style.as_str(), "radar" | "dotted-ring") {
+                draw_broken_ring(
+                    svg,
+                    dark,
+                    cx,
+                    cy,
+                    scale,
+                    outer - width * 0.18,
+                    outer,
+                    corner,
+                    &frame_gaps(options),
+                );
+            }
+            let step = 360.0 / count as f64;
+            for index in 0..count {
+                let angle = index as f64 * step + rotation;
+                let tangent = (mid * (step * 0.3).to_radians()).min(width * 0.5);
+                let radial = if options.frame_style == "radar" {
+                    width * if index % 4 == 0 { 0.5 } else { 0.3 }
+                } else {
+                    width * 0.5
+                };
+                let marker_radius = if options.frame_style == "dotted-ring" {
+                    inner + width * 0.33
+                } else {
+                    mid
+                };
+                let half_angle = if options.frame_style == "dotted-ring" {
+                    // 圆点的实际半径不随数量变小，避让必须使用真实尺寸和轨道半径。
+                    (radial * 0.45 / marker_radius).asin().to_degrees()
+                } else {
+                    tangent.atan2(marker_radius - radial).to_degrees()
+                };
+                if frame_conflicts(options, angle, half_angle) {
+                    continue;
+                }
+                draw_frame_marker(
+                    svg,
+                    &options.frame_style,
+                    dark,
+                    cx,
+                    cy,
+                    scale,
+                    marker_radius,
+                    angle,
+                    radial,
+                    tangent,
+                );
+            }
+        }
+        "wave" | "braid" => draw_wave_frame(svg, options, dark, cx, cy, scale, mid, width),
         "dashes" | "ticks" | "segments" | "spark" => {
             let step = 360.0 / count as f64;
             for index in 0..count {
-                let center = index as f64 * step;
+                let center = index as f64 * step + rotation;
                 let span = match options.frame_style.as_str() {
                     "ticks" => step * 0.22,
                     "segments" => step * 0.82,
@@ -713,30 +936,58 @@ fn draw_frame(svg: &mut String, options: &RenderOptions, dark: &str, cx: f64, cy
         _ => {
             let span = options.frame_span.clamp(4.0, 120.0);
             for center in [0.0, 90.0, 180.0, 270.0] {
-                let _ = write!(
-                    svg,
-                    "<path d=\"{}\" fill=\"{dark}\"/>",
-                    module_path(
-                        cx,
-                        cy,
-                        mid * scale,
-                        width * scale,
-                        (center - span / 2.0).to_radians(),
-                        (center + span / 2.0).to_radians(),
-                        corner * scale,
-                    ),
-                );
+                // 旋转或增大弧段时也须避开定位点，不能只在默认角度保留缺口。
+                let start = center + rotation - span / 2.0;
+                let end = center + rotation + span / 2.0;
+                let mut intervals = vec![(start, end)];
+                for (gap_start, gap_end) in frame_gaps(options) {
+                    for turn in -1..=2 {
+                        let gs = gap_start + turn as f64 * 360.0;
+                        let ge = gap_end + turn as f64 * 360.0;
+                        intervals = intervals
+                            .into_iter()
+                            .flat_map(|(a, b)| {
+                                if ge <= a || gs >= b {
+                                    return vec![(a, b)];
+                                }
+                                let mut rest = Vec::with_capacity(2);
+                                if gs > a {
+                                    rest.push((a, gs));
+                                }
+                                if ge < b {
+                                    rest.push((ge, b));
+                                }
+                                rest
+                            })
+                            .collect();
+                    }
+                }
+                for (a, b) in intervals {
+                    let _ = write!(
+                        svg,
+                        "<path d=\"{}\" fill=\"{dark}\"/>",
+                        module_path(
+                            cx,
+                            cy,
+                            mid * scale,
+                            width * scale,
+                            a.to_radians(),
+                            b.to_radians(),
+                            corner * scale
+                        )
+                    );
+                }
             }
         }
     }
 }
 
 /// 定位圆环在圆周上占用的半角（度），额外留 1° 间距。
-fn finder_gap_half() -> f64 {
+fn finder_gap_half(options: &RenderOptions) -> f64 {
     ((FINDER_RING_RADIUS + FINDER_RING_WIDTH / 2.0) / FINDER_DISTANCE)
         .asin()
         .to_degrees()
-        + 1.0
+        + options.frame_gap
 }
 
 /// 右上角图片在圆周上占用的半角（度），额外留 1° 间距。
@@ -744,12 +995,12 @@ fn badge_gap_half(options: &RenderOptions) -> f64 {
     ((options.badge_radius + 1.0) / BADGE_DISTANCE)
         .asin()
         .to_degrees()
-        + 1.0
+        + options.frame_gap
 }
 
 /// 定位圆环与右上角图片在圆周上占用的角度区间（度），用于给圆环留出缺口。
 fn frame_gaps(options: &RenderOptions) -> Vec<(f64, f64)> {
-    let finder_half = finder_gap_half();
+    let finder_half = finder_gap_half(options);
     let badge_half = badge_gap_half(options);
 
     let mut raw = Vec::with_capacity(4);
@@ -825,7 +1076,7 @@ fn frame_conflicts(options: &RenderOptions, center_deg: f64, half_span_deg: f64)
         let diff = (center_deg - target).rem_euclid(360.0);
         diff.min(360.0 - diff)
     };
-    let finder_half = finder_gap_half();
+    let finder_half = finder_gap_half(options);
     let badge_half = badge_gap_half(options);
     FINDER_ANGLES
         .iter()
@@ -1096,6 +1347,109 @@ mod tests {
     use super::*;
     use crate::dy::encoder::{encode_text, EncodeOptions};
 
+    #[test]
+    fn inline_svgs_keep_their_own_gradient_colors() {
+        let encoded = encode_text("inline gradients", EncodeOptions::default()).expect("encoded");
+        let make = |color: &str| {
+            render_svg(
+                &encoded,
+                &RenderOptions {
+                    size: Some(432),
+                    module_style: "dots".to_string(),
+                    module_gradient: Some((color.to_string(), color.to_string())),
+                    ..RenderOptions::default()
+                },
+            )
+            .expect("SVG")
+        };
+        let red = make("#ff0000");
+        let blue = make("#0000ff");
+        let inner = |svg: String| {
+            let start = svg.find('>').expect("root start") + 1;
+            let end = svg.rfind("</svg>").expect("root end");
+            svg[start..end].to_string()
+        };
+        let red = inner(red);
+        let blue = inner(blue);
+        let combined = format!(
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"864\" height=\"432\">\
+            <g>{red}</g><g transform=\"translate(432 0)\">{blue}</g></svg>"
+        );
+        let tree = Tree::from_str(&combined, &UsvgOptions::default()).expect("combined SVG");
+        let mut pixels = Pixmap::new(864, 432).expect("canvas");
+        resvg::render(
+            &tree,
+            resvg::tiny_skia::Transform::default(),
+            &mut pixels.as_mut(),
+        );
+        let mut right_blue = 0;
+        let mut right_red = 0;
+        let mut left_red = 0;
+        let mut left_blue = 0;
+        for y in 0..432 {
+            for x in 0..864 {
+                let pixel = pixels.pixel(x, y).expect("pixel");
+                if pixel.blue() > 200 && pixel.red() < 20 {
+                    if x >= 432 {
+                        right_blue += 1;
+                    } else {
+                        left_blue += 1;
+                    }
+                }
+                if pixel.red() > 200 && pixel.blue() < 20 {
+                    if x >= 432 {
+                        right_red += 1;
+                    } else {
+                        left_red += 1;
+                    }
+                }
+            }
+        }
+        assert!(
+            right_blue > 1000 && right_red == 0,
+            "right SVG: {right_blue} blue, {right_red} red pixels"
+        );
+        assert!(
+            left_red > 1000 && left_blue == 0,
+            "left SVG: {left_red} red, {left_blue} blue pixels"
+        );
+    }
+
+    #[test]
+    fn point_gradients_follow_canvas_coordinates() {
+        let encoded =
+            encode_text("gradient coordinates", EncodeOptions::default()).expect("encoded");
+        for style in ["dots", "diamond", "radial", "beads"] {
+            let options = RenderOptions {
+                size: Some(432),
+                module_style: style.to_string(),
+                module_gradient: Some(("#000000".to_string(), "#660066".to_string())),
+                ..RenderOptions::default()
+            };
+            let png = render_png(&encoded, &options).expect("rendered");
+            let image = image::load_from_memory(&png).expect("PNG").to_rgba8();
+            // 线性渐变从画布左上到右下；每个码点中心的颜色由它在画布上的位置决定。
+            let scale = 200.0 / 109.0;
+            for (index, &bit) in encoded.rings[0]
+                .iter()
+                .enumerate()
+                .filter(|(_, bit)| **bit == 1)
+                .take(8)
+            {
+                assert_eq!(bit, 1);
+                let angle = (index as f64 + 0.5) * std::f64::consts::TAU / 120.0;
+                let x = (216.0 + 86.0 * scale * angle.cos()).round() as u32;
+                let y = (216.0 + 86.0 * scale * angle.sin()).round() as u32;
+                let expected = (x + y) as f64 / 864.0 * 102.0;
+                let pixel = image.get_pixel(x, y);
+                assert!(
+                    (pixel[0] as f64 - expected).abs() < 8.0,
+                    "{style}: {pixel:?}, expected red {expected}"
+                );
+            }
+        }
+    }
+
     fn render(text: &str, options: RenderOptions) -> Pixmap {
         let encoded = encode_text(text, EncodeOptions::default()).expect("encodable");
         let png = render_png(&encoded, &options).expect("renderable");
@@ -1127,6 +1481,78 @@ mod tests {
             .write_image(&[255, 255, 255, 255], 1, 1, ColorType::Rgba8.into())
             .expect("encode");
         out
+    }
+
+    #[test]
+    fn region_colors_are_painted_into_raster_pixels() {
+        let pixmap = render(
+            "region colors",
+            RenderOptions {
+                module_color: Some("#123456".to_string()),
+                finder_color: Some("#234567".to_string()),
+                finder_dot_color: Some("#345678".to_string()),
+                frame_color: Some("#456789".to_string()),
+                center_color: Some("#56789a".to_string()),
+                logo_color: Some("#ffeedd".to_string()),
+                ..RenderOptions::default()
+            },
+        );
+        for expected in [
+            [0x12, 0x34, 0x56],
+            [0x23, 0x45, 0x67],
+            [0x34, 0x56, 0x78],
+            [0x45, 0x67, 0x89],
+            [0x56, 0x78, 0x9a],
+            [0xff, 0xee, 0xdd],
+        ] {
+            assert!(
+                pixmap
+                    .data()
+                    .chunks_exact(4)
+                    .filter(|pixel| pixel[..3] == expected)
+                    .count()
+                    > 10,
+                "region color {expected:?} should paint actual pixels"
+            );
+        }
+    }
+
+    #[test]
+    fn styled_svg_with_embedded_images_rasterizes_and_scans() {
+        let text = "SVG embedded images";
+        let encoded = encode_text(text, EncodeOptions::default()).expect("encoded");
+        for (module, finder, frame) in [
+            ("dots", "rounded", "petals"),
+            ("diamond", "diamond", "diamonds"),
+            ("radial", "square", "braid"),
+            ("beads", "hexagon", "dotted-ring"),
+            ("pill", "ring", "wave"),
+            ("rounded", "rounded", "radar"),
+        ] {
+            let options = RenderOptions {
+                module_style: module.to_string(),
+                finder_style: finder.to_string(),
+                frame_style: frame.to_string(),
+                module_gradient: Some(("#123456".to_string(), "#642850".to_string())),
+                center_image: Some(white_png()),
+                badge_image: Some(red_png()),
+                ..RenderOptions::default()
+            };
+            let svg = render_svg(&encoded, &options).expect("SVG");
+            let tree = Tree::from_str(&svg, &UsvgOptions::default()).expect("SVG parses");
+            let mut pixels = Pixmap::new(432, 432).expect("canvas");
+            resvg::render(
+                &tree,
+                resvg::tiny_skia::Transform::default(),
+                &mut pixels.as_mut(),
+            );
+            let png = encode_png(pixels.data(), 432, 432).expect("PNG");
+            assert_eq!(
+                crate::scan::scan_qr_all(&png),
+                [text],
+                "{module} / {finder} / {frame}"
+            );
+        }
     }
 
     #[test]

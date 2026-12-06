@@ -24,6 +24,8 @@ import {
   OutputFormat,
   DyModuleStyle,
   DyFrameStyle,
+  DyFinderStyle,
+  DyFinderDotStyle,
 } from '@ikenxuan/qrcode';
 
 import type {
@@ -206,18 +208,36 @@ options;
 | `margin` | `number` | `16` | 图片边距（像素）。 |
 | `darkColor` | `CSSColor` | `#161823` | 数据环、定位环、外框和中心圆盘颜色。 |
 | `lightColor` | `CSSColor` | `#ffffff` | 背景和中心图标颜色。 |
-| `moduleStyle` | `DyModuleStyle` | `'rounded'` | 数据模块形状。 |
+| `moduleStyle` | `DyModuleStyle` | `'rounded'` | 码点形状：`rounded` / `square` / `pill` / `dots` / `diamond` / `radial` / `beads`。 |
 | `moduleRadius` | `number` | `1.2` | `rounded` 模式的圆角半径（设计单位）。 |
+| `moduleScale` | `number` | `1` | 码点径向粗细倍率，范围 `0.85` ~ `1.15`。 |
+| `moduleGap` | `number` | `0.18` | 码点两端角向留白（度），范围 `0` ~ `0.45`。 |
+| `moduleColor` | `CSSColor` | 继承 `darkColor` | 码点独立颜色。 |
+| `moduleGradient` | `Gradient` | 无 | 码点双色渐变 `{ colorFrom, colorTo }`，优先于 `moduleColor`。 |
+| `finderStyle` | `DyFinderStyle` | `'ring'` | 定位外框：`ring` / `rounded` / `square` / `diamond` / `hexagon`。 |
+| `finderWidth` | `number` | `4` | 定位外框线宽（设计单位），范围 `2.5` ~ `4.5`。 |
+| `finderRadius` | `number` | `5` | `rounded` 定位外框圆角，范围 `0` ~ `9`。 |
+| `finderColor` | `CSSColor` | 继承 `darkColor` | 定位外框独立颜色。 |
+| `finderDotStyle` | `DyFinderDotStyle` | `'circle'` | 定位中心点：`circle` / `square` / `diamond`。 |
+| `finderDotRadius` | `number` | `3` | 定位中心点半径，范围 `2` ~ `3.5`。 |
+| `finderDotColor` | `CSSColor` | 继承 `finderColor` | 定位中心点独立颜色。 |
+| `centerColor` | `CSSColor` | 继承 `darkColor` | 中心圆盘颜色。 |
+| `logoColor` | `CSSColor` | 继承 `lightColor` | 中心播放图标颜色；提供中心图片时不绘制图标。 |
 | `frame` | `boolean` | `true` | 是否绘制外圈装饰。 |
-| `frameStyle` | `DyFrameStyle` | `'arcs'` | 外圈样式，取值 `arcs` / `ring` / `dashes` / `dots` / `ticks` / `double` / `segments` / `spark` / `orbit` / `gear`。 |
+| `frameStyle` | `DyFrameStyle` | `'arcs'` | 外圈样式，取值 `arcs` / `ring` / `dashes` / `dots` / `ticks` / `double` / `segments` / `spark` / `orbit` / `gear` / `petals` / `diamonds` / `wave` / `braid` / `radar` / `dotted-ring`。 |
 | `frameWidth` | `number` | `9` | 外圈径向宽度（设计单位），范围 `1` ~ `16`。 |
 | `frameRadius` | `number` | `0` | 外圈端点圆角（设计单位）；圆环类样式在缺口处同样生效。 |
 | `frameSpan` | `number` | `64` | `arcs` 样式每段弧的角度，范围 `4` ~ `120`。 |
-| `frameCount` | `number` | `24` | `dashes` / `dots` / `ticks` 的元素数量，范围 `4` ~ `120`。 |
+| `frameCount` | `number` | `24` | 分段数量或波峰数，范围 `4` ~ `120`；`arcs` / `ring` / `double` 不使用。 |
+| `frameRotation` | `number` | `0` | 分段或曲线的旋转角度（度），支持任意有限数。 |
+| `frameGap` | `number` | `1` | 外圈与定位点、图片之间的额外留白（度），范围 `0` ~ `5`。 |
+| `frameColor` | `CSSColor` | 继承 `darkColor` | 外圈独立颜色。 |
 | `logo` | `boolean` | `true` | 是否绘制中心播放图标；提供 `centerImage` 时自动由图片替代。 |
 | `centerImage` | `Uint8Array` | 无 | 覆盖整个中心圆盘的图片二进制，居中裁剪成圆形。 |
 | `badge` | `boolean` | `true` | 是否启用右上角图片槽位。 |
 | `badgeImage` | `Uint8Array` | 无 | 右上角圆形图片二进制；未提供时槽位留空。 |
+| `badgeRadius` | `number` | `21` | 右上角图片半径（设计单位），范围大于 `0`、不超过 `40`。 |
+| `transparent` | `boolean` | `false` | PNG / WebP / SVG 保留透明；JPEG 的透明区域填充白色。 |
 | `formatCode` | `number` | 自动 | 格式码 `4` / `5` / `6`，对应三/四/五环；未指定时按文本长度在 `5` 和 `6` 之间选择。 |
 | `param` | `number` | `20` | 参数 0..63，低 4 位是掩码 id。 |
 | `fieldXor` | `boolean` | `true` | 参数字段是否使用 `0x25412` 异或形式。 |

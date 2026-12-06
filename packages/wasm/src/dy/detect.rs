@@ -378,14 +378,11 @@ pub fn find_finders_global(gray: &GrayImage) -> Vec<FinderResult> {
     let (width, height) = gray.dimensions();
     let dark = threshold_mask(gray, |value| value < 128);
     let stats = connected_components(&dark, width as usize, height as usize);
-    find_finders_global_from_stats(width, height, &stats)
+    find_finders_global_from_stats(gray, &stats)
 }
 
-fn find_finders_global_from_stats(
-    width: u32,
-    height: u32,
-    stats: &[ComponentStats],
-) -> Vec<FinderResult> {
+fn find_finders_global_from_stats(gray: &GrayImage, stats: &[ComponentStats]) -> Vec<FinderResult> {
+    let (width, height) = gray.dimensions();
     let min_side = width.min(height) as f64;
     let mut candidates: Vec<FinderCandidate> = Vec::new();
 
@@ -411,8 +408,27 @@ fn find_finders_global_from_stats(
             continue;
         }
         let fill = stat.area as f64 / (stat.width * stat.height) as f64;
+        // 常规圆环维持原来的筛选条件。只有确实带有亮色内孔的候选，
+        // 才放行填充率约 0.20 的细菱形框和约 0.66 的粗方框，
+        // 避免把数据短弧大量纳入三点组合搜索。
         if !(0.3..=0.62).contains(&fill) {
-            continue;
+            if !(0.18..=0.70).contains(&fill) {
+                continue;
+            }
+            let moat_radius = stat.width.min(stat.height) as f64 * 0.26;
+            let bright_samples = (0..16)
+                .filter(|index| {
+                    let angle = *index as f64 * std::f64::consts::TAU / 16.0;
+                    sample_bilinear(
+                        gray,
+                        stat.cx + moat_radius * angle.cos(),
+                        stat.cy + moat_radius * angle.sin(),
+                    ) > 170.0
+                })
+                .count();
+            if bright_samples < 13 {
+                continue;
+            }
         }
         candidates.push(FinderCandidate {
             area: stat.area,
@@ -640,7 +656,7 @@ pub fn locator_candidates(gray: &GrayImage) -> Vec<Locator> {
         });
     }
 
-    let global_finders = find_finders_global_from_stats(width, height, &dark_stats);
+    let global_finders = find_finders_global_from_stats(gray, &dark_stats);
     for finders in global_finders {
         let scale_base = finders.distance / FINDER_DISTANCE;
         let duplicate = locators.iter().any(|locator| {
@@ -833,6 +849,63 @@ mod tests {
 
     use super::{find_finders_global, locator_candidates};
     use crate::scan_tests::dy_image_with_gray_center;
+
+    #[test]
+    fn customized_density_filter_does_not_add_false_finder_groups() {
+        let encoded = crate::dy::encode_text("frame styling", crate::dy::EncodeOptions::default())
+            .expect("encoded");
+        for style in ["arcs", "ring", "dots", "orbit", "radar"] {
+            let options = crate::dy::RenderOptions {
+                frame_style: style.to_string(),
+                frame_width: 12.0,
+                frame_count: 32,
+                frame_rotation: 17.0,
+                frame_gap: 3.0,
+                ..crate::dy::RenderOptions::default()
+            };
+            let png = crate::dy::render_raster(&encoded, &options, "png").expect("PNG");
+            let image = image::load_from_memory(&png).expect("image");
+            let gray = crate::scan::to_gray_with_white_bg(&image);
+            let found = find_finders_global(&gray);
+            assert_eq!(found.len(), 1, "{style}: {} groups", found.len());
+        }
+    }
+
+    #[test]
+    fn customized_finder_density_bounds_are_detected_without_a_center_disk() {
+        let mut image_png = std::io::Cursor::new(Vec::new());
+        DynamicImage::ImageRgba8(RgbaImage::from_pixel(1, 1, Rgba([255, 255, 255, 255])))
+            .write_to(&mut image_png, image::ImageFormat::Png)
+            .expect("PNG");
+        let encoded = crate::dy::encode_text("finder bounds", crate::dy::EncodeOptions::default())
+            .expect("encoded");
+        for (style, width) in [("square", 4.5), ("diamond", 2.5)] {
+            let options = crate::dy::RenderOptions {
+                finder_style: style.to_string(),
+                finder_width: width,
+                center_image: Some(image_png.get_ref().clone()),
+                transparent: true,
+                ..crate::dy::RenderOptions::default()
+            };
+            let png = crate::dy::render_raster(&encoded, &options, "png").expect("PNG");
+            let image = image::load_from_memory(&png).expect("image");
+            let gray = crate::scan::to_gray_with_white_bg(&image);
+            let stats = super::connected_components(
+                &super::threshold_mask(&gray, |v| v < 128),
+                gray.width() as usize,
+                gray.height() as usize,
+            );
+            let fills = stats
+                .iter()
+                .filter(|s| (s.cx - 345.6).hypot(s.cy - 345.6) < 5.0)
+                .map(|s| s.area as f64 / (s.width * s.height) as f64)
+                .collect::<Vec<_>>();
+            assert!(
+                !find_finders_global(&gray).is_empty(),
+                "{style} width {width}, component fills {fills:?}"
+            );
+        }
+    }
 
     fn reference_otsu_threshold(values: &[[f64; super::RING_MODULES]; super::MAX_RINGS]) -> f64 {
         let mut histogram = [0u32; 256];

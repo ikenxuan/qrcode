@@ -2,6 +2,8 @@ import { defineConfig, type UserConfig } from 'tsdown'
 import { wasm } from 'rolldown-plugin-wasm'
 
 const commonConfig: UserConfig = {
+  // 声明构建只处理发布源码；集成测试会导入 docs，不应向文档源码写出 .d.ts。
+  tsconfig: 'tsconfig.build.json',
   outDir: 'dist',
   format: 'esm',
   dts: true,

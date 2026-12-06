@@ -140,7 +140,7 @@ data URI 内嵌，方便直接写入 DOM 或继续编辑。
 
 ### 样式调整
 
-颜色、透明背景、模块形状、外圈和中心图标都不影响编码内容，可以自由调整。
+工作台提供 20 套预设。码点、定位外框、定位中心点、外圈以及各区域配色可以分别调整，编码内容保持一致。
 
 ```ts twoslash title="generate-dy-styled.ts"
 import { generateDy } from '@ikenxuan/qrcode';
@@ -151,13 +151,22 @@ const png = await generateDy({
   darkColor: '#1f3a5f',
   lightColor: '#f7f2e8',
   transparent: false,
-  moduleStyle: 'rounded',
-  moduleRadius: 1.2,
+  moduleStyle: 'beads',
+  moduleScale: 1.05,
+  moduleGap: 0.22,
+  moduleGradient: { colorFrom: '#23376d', colorTo: '#682450' },
+  finderStyle: 'rounded',
+  finderWidth: 3.5,
+  finderRadius: 5,
+  finderDotStyle: 'diamond',
+  finderDotRadius: 3,
+  finderDotColor: '#682450',
   frame: true,
-  frameStyle: 'dashes',
-  frameWidth: 8,
-  frameRadius: 2,
-  frameCount: 28,
+  frameStyle: 'braid',
+  frameWidth: 12,
+  frameCount: 16,
+  frameRotation: 12,
+  frameGap: 2,
   logo: true,
 }, 'png');
 ```
@@ -165,17 +174,36 @@ const png = await generateDy({
 `transparent: true` 会在 PNG / WebP / SVG 中保留 alpha 通道；JPEG 不支持透明，
 透明区域会填充白色。`moduleRadius` 只对 `moduleStyle: 'rounded'` 生效。
 
+#### 码点与定位点
+
+| 区域 | 形状选项 | 可调细节 |
+| --- | --- | --- |
+| `moduleStyle` | `rounded` 圆角弧条、`square` 直角弧条、`pill` 胶囊、`dots` 圆点、`diamond` 菱形、`radial` 径向短柱、`beads` 串珠 | `moduleRadius` 圆角、`moduleScale` 粗细（0.85 ~ 1.15）、`moduleGap` 间距（0 ~ 0.45°） |
+| `finderStyle` | `ring` 圆环、`rounded` 圆角框、`square` 方框、`diamond` 菱形框、`hexagon` 六边形框 | `finderWidth` 线宽（2.5 ~ 4.5）、`finderRadius` 圆角（0 ~ 9） |
+| `finderDotStyle` | `circle` 圆心、`square` 方心、`diamond` 菱心 | `finderDotRadius` 大小（2 ~ 3.5），可与全部外框组合 |
+
+各区域可独立配色：`moduleColor`、`finderColor`、`frameColor`、`centerColor` 默认继承
+`darkColor`；`finderDotColor` 默认继承 `finderColor`，`logoColor` 默认继承 `lightColor`。
+`moduleGradient: { colorFrom, colorTo }` 优先于 `moduleColor`，渐变沿画布左上到右下分布。
+粗细和半径采用设计单位，输出尺寸改变时等比缩放。选择配色时保持码点和底色有足够对比。
+
+#### 16 种外圈
+
 外圈不参与编码，可以自由更换。`frameStyle` 支持
 `arcs`（官方四段弧）、`ring`（圆环）、`dashes`（断续弧段）、`dots`（圆点串）、
 `ticks`（刻度线）、`double`（双层圆环）、`segments`（分段圆环）、`spark`（长短弧）、
-`orbit`（双轨圆点）和 `gear`（齿轮环）。圆环类样式会在定位点和右上角图片处自动断开。
+`orbit`（双轨圆点）、`gear`（齿轮环）、`petals`（花瓣）、`diamonds`（菱形串）、
+`wave`（波浪）、`braid`（双线编织）、`radar`（雷达刻度）和 `dotted-ring`（细环圆点）。
+外圈会避开定位点和右上角图片，旋转四段弧或增大弧段角度后同样保留缺口。
 
 | 字段 | 说明 |
 | --- | --- |
 | `frameWidth` | 外圈径向宽度（设计单位），默认 `9`，范围 `1` ~ `16`。 |
+| `frameRotation` | 旋转角度（度），默认 `0`；`ring` 和 `double` 不受旋转影响。 |
+| `frameGap` | 定位点与图片的额外角度留白，默认 `1`，范围 `0` ~ `5`。 |
 | `frameRadius` | 弧段端点圆角（设计单位），默认 `0`；圆环类样式在缺口处同样生效。 |
 | `frameSpan` | `arcs` 每段弧的角度，默认 `64`，范围 `4` ~ `120`。 |
-| `frameCount` | `dashes` / `dots` / `ticks` 的元素数量，默认 `24`，范围 `4` ~ `120`。 |
+| `frameCount` | 分段元素数量或波峰数，默认 `24`，范围 `4` ~ `120`；`arcs` / `ring` / `double` 不使用。 |
 
 ### 中心图片
 
