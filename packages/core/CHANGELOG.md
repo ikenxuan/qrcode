@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.9.0](https://github.com/ikenxuan/qrcode/compare/v1.8.1...v1.9.0) (2026-12-06)
+
+
+### ✨ 新功能
+
+* **docs:** add full-screen live QR scanner ([4b700f6](https://github.com/ikenxuan/qrcode/commit/4b700f66a7a780bff2077e4243964221b40cb832))
+* **dy:** expand style customization and presets ([#18](https://github.com/ikenxuan/qrcode/issues/18)) ([f00a7ff](https://github.com/ikenxuan/qrcode/commit/f00a7ffa9bd68f7618a8eeb5d029d9342cc8de26))
+* **qr:** add geometric art styles and presets ([a763b52](https://github.com/ikenxuan/qrcode/commit/a763b5241b56c42ef462a6362a1c6dc325c9aeef))
+* 破坏性更新: scan API 结果始终返回数组，扫描为空则返回空数组 ([#16](https://github.com/ikenxuan/qrcode/issues/16)) ([cbe2d45](https://github.com/ikenxuan/qrcode/commit/cbe2d455971bad558e3458276f0bd8b08809cdce))
+
+
+### ⚡️ 性能优化
+
+* **core:** add reusable worker and scan benchmarks ([5efd237](https://github.com/ikenxuan/qrcode/commit/5efd23781ac868234bef85b9dc4585e376db46d6))
+* **core:** reuse worker for async QR tasks ([2d6c97b](https://github.com/ikenxuan/qrcode/commit/2d6c97bd5cb6dd1d0afe4ef786f639b2848f9241))
+
 ## [1.8.1](https://github.com/ikenxuan/qrcode/compare/v1.8.0...v1.8.1) (2026-10-27)
 
 
